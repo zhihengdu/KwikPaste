@@ -3,7 +3,6 @@
 //! ```text
 //! pack --stub <kwikpaste-setup.exe> --exe <KwikPaste.exe> --version <版本> --arch x64|arm64
 //!      --out <setup.exe> [--identity production|test] [--min-build <build>]
-//!      [--local-extensions <目录>]
 //! ```
 
 use std::path::PathBuf;
@@ -23,7 +22,6 @@ struct Args {
     out: PathBuf,
     identity: Identity,
     min_build: u32,
-    local_extensions: Option<PathBuf>,
 }
 
 fn parse() -> anyhow::Result<Args> {
@@ -34,7 +32,6 @@ fn parse() -> anyhow::Result<Args> {
     let mut out = None;
     let mut identity = Identity::production();
     let mut min_build = DEFAULT_MIN_BUILD;
-    let mut local_extensions = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -59,7 +56,6 @@ fn parse() -> anyhow::Result<Args> {
                 };
             }
             "--min-build" => min_build = value()?.parse().context("--min-build is not a number")?,
-            "--local-extensions" => local_extensions = Some(PathBuf::from(value()?)),
             other => bail!("unknown argument {other}"),
         }
     }
@@ -72,7 +68,6 @@ fn parse() -> anyhow::Result<Args> {
         out: out.context("--out is required")?,
         identity,
         min_build,
-        local_extensions,
     })
 }
 
@@ -89,29 +84,11 @@ fn run() -> anyhow::Result<()> {
             .with_context(|| format!("failed to read {path:?}"))?
             .len())
     };
-    let mut files = vec![FileEntry {
+    let files = vec![FileEntry {
         path: args.identity.exe_name(),
         size: size(&args.exe)?,
     }];
-    let mut sources = vec![args.exe.clone()];
-    if let Some(dir) = &args.local_extensions {
-        let mut names: Vec<String> = std::fs::read_dir(dir)
-            .with_context(|| format!("failed to read {dir:?}"))?
-            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-            .collect();
-        names.sort();
-        for name in names {
-            if !(name.starts_with("kwikpaste-ext-") && name.ends_with(".exe")) {
-                bail!("unexpected local extension file: {name}");
-            }
-            let path = dir.join(&name);
-            files.push(FileEntry {
-                path: format!("local-extensions/{name}"),
-                size: size(&path)?,
-            });
-            sources.push(path);
-        }
-    }
+    let sources = vec![args.exe.clone()];
 
     let manifest = Manifest {
         format: FORMAT,

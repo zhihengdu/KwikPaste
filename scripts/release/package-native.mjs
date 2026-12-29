@@ -15,7 +15,6 @@
 //                  crates/kwikpaste-updater/pubkey.txt (a throwaway key pair in dry runs).
 // --features <list> (macOS) pass Cargo features through to `tauri bundle`.
 // --no-sign        skips the updater signatures (no TAURI_SIGNING_PRIVATE_KEY).
-// --local-extensions <dir> includes locally built helpers in unsigned Windows packages only.
 //
 // Usage: node scripts/release/package-native.mjs --target <triple> --out <dir> [options]
 import { spawnSync } from "node:child_process";
@@ -135,8 +134,6 @@ const parseArgs = (argv) => {
       options.features = argv[++index];
     } else if (arg === "--no-sign") {
       options.sign = false;
-    } else if (arg === "--local-extensions") {
-      options.localExtensions = resolve(argv[++index]);
     } else {
       throw new Error(`unknown argument ${arg}`);
     }
@@ -151,17 +148,6 @@ const parseArgs = (argv) => {
   }
   if (options.osGateTest && options.identity !== "test") {
     throw new Error("--os-gate-test only goes with --identity test");
-  }
-  if (
-    options.localExtensions &&
-    (options.sign ||
-      options.identity !== "production" ||
-      targetInfo(options.target).os !== "windows" ||
-      process.env.KWIKPASTE_OFFICIAL_BUILD !== undefined)
-  ) {
-    throw new Error(
-      "--local-extensions requires a local Windows --no-sign build",
-    );
   }
 
   return options;
@@ -277,12 +263,7 @@ const packageWindows = (cli, options, version, info, release) => {
   const produced = [];
   const setupName = `${product}_${version}_${info.arch}-setup.exe`;
   const setup = join(options.out, setupName);
-  pack(
-    setup,
-    options.localExtensions
-      ? ["--local-extensions", options.localExtensions]
-      : [],
-  );
+  pack(setup, []);
   if (options.sign) {
     run(process.execPath, [cli, "signer", "sign", setup]);
   }
@@ -315,9 +296,6 @@ const packageWindows = (cli, options, version, info, release) => {
     info.arch,
     "-OutDir",
     options.out,
-    ...(options.localExtensions
-      ? ["-LocalExtensions", options.localExtensions]
-      : []),
   ]);
   const zipName = `KwikPaste_${version}_${info.arch}_portable.zip`;
   if (options.sign) {

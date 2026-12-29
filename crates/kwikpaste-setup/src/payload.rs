@@ -274,7 +274,7 @@ mod tests {
         let extra = dir.join("extra.bin");
         let main_bytes: Vec<u8> = (0..200_000u32).map(|i| (i * 7 % 251) as u8).collect();
         fs::write(&main, &main_bytes).unwrap();
-        fs::write(&extra, b"extension").unwrap();
+        fs::write(&extra, b"test data").unwrap();
         let manifest = Manifest {
             format: crate::manifest::FORMAT,
             version: "2.2.0".to_owned(),
@@ -286,7 +286,7 @@ mod tests {
                     size: main_bytes.len() as u64,
                 },
                 FileEntry {
-                    path: "local-extensions/kwikpaste-ext-a.exe".to_owned(),
+                    path: "assets/extra.bin".to_owned(),
                     size: 9,
                 },
             ],
@@ -315,8 +315,8 @@ mod tests {
             fs::read(&sources[0]).unwrap()
         );
         assert_eq!(
-            fs::read(out.join("local-extensions").join("kwikpaste-ext-a.exe")).unwrap(),
-            b"extension"
+            fs::read(out.join("assets").join("extra.bin")).unwrap(),
+            b"test data"
         );
         assert_eq!(fs::read(out.join(STUB_FILE)).unwrap(), stub);
         assert_eq!(Manifest::load(&out.join(MANIFEST_FILE)).unwrap(), manifest);

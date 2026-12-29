@@ -244,7 +244,12 @@ mod tests {
         ];
         assert_eq!(entries.len(), expected.len());
         for (key, name, value) in expected {
-            assert_eq!(find(&entries, key, name), &value, "{key}\\{name}");
+            // 跨平台运行夹具时，Path::join 使用宿主分隔符，注册表目标仍是 Windows 路径。
+            let actual = match find(&entries, key, name) {
+                Value::Str(s) if s.starts_with(['C', '"']) => Value::Str(s.replace('/', r"\")),
+                other => other.clone(),
+            };
+            assert_eq!(actual, value, "{key}\\{name}");
         }
 
         let machine = registry_entries(&identity, "2.2.0", dir, Scope::AllUsers, 1);
