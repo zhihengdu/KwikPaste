@@ -1,14 +1,4 @@
-//! 读哪份清单、清单里的版本能不能装。
-//!
-//! 2.x 只有一个更新渠道：发布了哪个版本（包括 `-beta.N` / `-rc.N`），所有 2.x 客户端就更新到它。
-//! 先读七牛 CDN（国内可达）的 `kwikpaste/v2/stable/latest.json`，失败再读 GitHub 的 `channel-v2-stable`
-//! 发布里的 `latest-v2.json`。地址里的 `stable` 是早先分渠道时留下的名字，2.0.0-beta.1 总会读它，所以不改。
-//! GitHub 上 2.x 的资产永远不叫 `latest.json`：老客户端的备用地址是 `releases/latest/download/latest.json`，
-//! 万一哪个 2.x 发布被标成 latest 也不会被读到。**绝不读 1.x 的旧地址**（`kwikpaste/{stable,beta,nightly}/latest.json`
-//! 与 GitHub 的 `latest`、`channel-beta`、`channel-nightly`），那里只有 1.x。
-//!
-//! 设置里的 `update.includeBeta` / `update.includeNightly` 是 1.x 的渠道开关，2.x 不再读取。
-//! 清单 404 表示还没发布过 2.x 版本，算没有更新，不算检查失败。
+//! Lite 没有发布更新源。仅端到端测试构建可显式注入本地清单，保留下载和验签流程。
 
 use anyhow::{Context, anyhow};
 use url::Url;
@@ -16,10 +6,6 @@ use url::Url;
 use crate::manifest::{self, PlatformRelease, Release};
 use crate::os::OsVersion;
 
-const ENDPOINTS: &[&str] = &[
-    "https://dl.fastthree.com/kwikpaste/v2/stable/latest.json",
-    "https://github.com/ManSanDADADA/KwikPaste/releases/download/channel-v2-stable/latest-v2.json",
-];
 /// 清单正文上限，防止把一个误配置成大文件的地址整个读进内存。
 const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
 
@@ -31,10 +17,7 @@ pub(crate) fn endpoints() -> anyhow::Result<Vec<Url>> {
         ]);
     }
 
-    ENDPOINTS
-        .iter()
-        .map(|endpoint| Url::parse(endpoint).context("invalid update endpoint"))
-        .collect()
+    Ok(Vec::new())
 }
 
 /// 挑选条件：当前版本、本机系统与平台键。
@@ -200,35 +183,10 @@ mod tests {
         runtime().block_on(check(&client(), &[url(server, "/latest.json")], criteria))
     }
 
-    /// 生产地址只有 v2，全部 https，绝不出现 1.x 的旧地址。
     #[test]
-    fn production_endpoints_are_v2_only() {
-        if cfg!(feature = "e2e-overrides") {
-            return;
-        }
-        let all = endpoints().unwrap();
-
-        assert_eq!(all.len(), 2);
-        for url in &all {
-            assert_eq!(url.scheme(), "https", "{url}");
-            let path = url.path();
-            assert!(
-                path.contains("/v2/") || path.contains("/channel-v2-"),
-                "{url}"
-            );
-            if url.host_str() == Some("github.com") {
-                assert!(path.ends_with("/latest-v2.json"), "{url}");
-            }
-        }
-        for legacy in [
-            "https://dl.fastthree.com/kwikpaste/stable/latest.json",
-            "https://dl.fastthree.com/kwikpaste/beta/latest.json",
-            "https://dl.fastthree.com/kwikpaste/nightly/latest.json",
-            "https://github.com/ManSanDADADA/KwikPaste/releases/latest/download/latest.json",
-            "https://github.com/ManSanDADADA/KwikPaste/releases/download/channel-beta/latest.json",
-            "https://github.com/ManSanDADADA/KwikPaste/releases/download/channel-nightly/latest.json",
-        ] {
-            assert!(!all.iter().any(|url| url.as_str() == legacy), "{legacy}");
+    fn lite_has_no_production_update_url() {
+        if !cfg!(feature = "e2e-overrides") {
+            assert!(endpoints().unwrap().is_empty());
         }
     }
 

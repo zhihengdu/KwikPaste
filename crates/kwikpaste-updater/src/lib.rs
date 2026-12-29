@@ -16,7 +16,6 @@
 mod announcement;
 mod channel;
 mod download;
-pub mod extensions;
 pub mod feedback;
 mod handoff;
 mod http;
@@ -76,9 +75,6 @@ pub trait UpdaterUi: Send + Sync + 'static {
     /// 不显示。在后台线程回调。
     fn silent_progress(&self, _version: &str, _progress: Option<f32>) {}
 
-    /// 扩展状态变化；在后台线程回调，由宿主送进已有 UI 消息队列。
-    fn extensions_changed(&self, _status: Vec<extensions::ExtensionStatus>) {}
-
     /// 发布面板提示状态（静默候选隐藏 update 字段），不自动打开更新窗。
     fn update_available(&self, status: UpdateStatus);
 
@@ -129,7 +125,6 @@ pub struct UpdateMetadata {
 pub struct Updater(Arc<Inner>);
 
 struct Inner {
-    extensions: extensions::ExtensionManager,
     core: Core,
     ui: Arc<dyn UpdaterUi>,
     handoff: Arc<dyn HandoffHost>,
@@ -199,15 +194,8 @@ impl Updater {
         } = parts;
         let client = http::updater_client(&core.info().version)?;
         let failed_silent_version = core.settings().update.failed_silent_version;
-        let extensions = extensions::ExtensionManager::new(
-            core.clone(),
-            ui.clone(),
-            client.clone(),
-            public_key.clone(),
-        );
         log::info!("updater ready: {kind:?}");
         Ok(Self(Arc::new(Inner {
-            extensions,
             core,
             ui,
             handoff,
@@ -248,14 +236,16 @@ impl Updater {
         });
     }
 
-    /// 扩展页使用的管理器；与应用更新器共用运行时、HTTP 客户端及 UI 宿主。
-    pub fn extensions(&self) -> &extensions::ExtensionManager {
-        &self.0.extensions
-    }
-
     /// 开始后台调度（重复调用无效）：清理上次更新留下的临时文件，8 秒后检查并发布状态（顺带拉公告），
-    /// 之后每小时维护扩展、统计与检查；静默更新下载好就装，被推迟的每分钟再试一次（见 [`scheduler`]）。
+    /// 之后每小时检查；静默更新下载好就装，被推迟的每分钟再试一次（见 [`scheduler`]）。
     pub fn start(&self) {
+        // Lite 不启动上游更新轮询、静默安装或使用统计。公告和反馈仍使用各自的联网策略。
+        if !cfg!(test) && overrides::var(overrides::ENDPOINT).is_none() {
+            if !self.0.core.settings().general.offline_mode {
+                announcement::schedule(&self.0.core, &self.0.announcements, &self.0.ui);
+            }
+            return;
+        }
         let mut scheduler = lock(&self.0.scheduler);
         if scheduler.is_some() {
             return;
@@ -276,7 +266,6 @@ impl Updater {
                         if updater.0.core.settings().general.offline_mode {
                             continue;
                         }
-                        updater.0.extensions.schedule_daily();
                         if scheduler::check_due(last_success, Utc::now()) {
                             if updater.run_auto_check().await {
                                 last_success = Some(Utc::now());

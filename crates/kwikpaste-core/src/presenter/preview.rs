@@ -226,37 +226,6 @@ fn preview_plain_text_metrics(text: &str, text_view: PreviewTextView) -> Preview
     }
 }
 
-/// 图片识别文本按普通文本预览展示，保留图片记录的身份和时间，不带图片或文件字段。
-pub(crate) fn build_image_text_preview(
-    item: &ClipboardItem,
-    text: String,
-    text_view: PreviewTextView,
-) -> (ClipboardPreviewPayload, PreviewContentMetrics) {
-    let metrics = preview_plain_text_metrics(&text, text_view);
-    let (words, words_truncated) = word_spans(&text);
-    let payload = ClipboardPreviewPayload {
-        id: item.id.clone(),
-        kind: ClipboardKind::Text,
-        sub_kind: None,
-        updated_at: item.updated_at,
-        text: Some(text),
-        document: None,
-        image_path: None,
-        image_width: None,
-        image_height: None,
-        size: None,
-        is_sensitive: false,
-        image_exists: false,
-        files: Vec::new(),
-        total_files: 0,
-        words,
-        snippets: Vec::new(),
-        words_truncated,
-    };
-
-    (payload, metrics)
-}
-
 /// 将完整记录转为预览面板的轻量数据模型。必须在 core runtime 里调用（文件图标可能要抽取）。
 pub(crate) async fn build_preview_payload(
     pool: &SqlitePool,
@@ -510,11 +479,6 @@ mod tests {
             .unwrap();
         assert_eq!(payload.text.as_deref(), Some(text));
         assert!(payload.document.is_none());
-
-        let (image_text, _) =
-            build_image_text_preview(&item, text.to_owned(), PreviewTextView::Plain);
-        assert!(image_text.snippets.is_empty());
-        assert!(image_text.document.is_none());
     }
 
     // 只复制了一个图片文件时按图片预览；多个文件或文件不在时仍是文件列表。

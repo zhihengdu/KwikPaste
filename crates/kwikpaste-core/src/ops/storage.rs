@@ -348,7 +348,6 @@ async fn switch_storage_location(
     {
         // 先停新的采集，再等在途的入库与清理结束，复制期间没有人写库或删图片文件。
         let _pause = core.watcher_pause.pause_scoped();
-        let _ocr = core.ocr.suspend().await;
         let _exclusive = core.cleanup.exclusive().await;
         let _upsert = core.upsert_lock.lock().await;
         let switch_error = Mutex::new(None::<AppError>);
@@ -384,11 +383,9 @@ async fn switch_storage_location(
         }
 
         let settings = rebase_storage_states(core).await?;
-        crate::sync::settings_changed(core);
         if let Err(error) = remove_old_storage_data(paths, &current) {
             log::warn!("old storage cleanup failed; keeping completed switch: {error:#}");
         }
-        crate::screenshot::context_changed(core);
         core.events.emit(CoreEvent::SettingsUpdated {
             settings: Arc::new(settings),
             delta: SettingsDelta::replaced(),

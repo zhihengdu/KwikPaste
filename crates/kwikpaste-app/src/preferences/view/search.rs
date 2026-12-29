@@ -12,8 +12,6 @@ enum Route {
     Detail,
     Shortcut,
     Panel,
-    Sync(remote_sync::SyncView),
-    Extension(String),
 }
 
 struct SearchResult {
@@ -60,15 +58,6 @@ fn search_target(
     (parent, hint)
 }
 
-/// 搜索只包含当前可见的扩展和同步功能。不会读取服务器凭据、设备名称或历史内容。
-#[derive(Default)]
-struct Available {
-    extensions: Vec<String>,
-    translate: bool,
-    remote_rows: Vec<&'static str>,
-    lan_ready: bool,
-}
-
 /// 组合键的空格和大小写不影响匹配；普通文字仍按完整词组匹配。
 fn matches_key(query: &str, key: &str) -> bool {
     if key.is_empty() {
@@ -104,13 +93,7 @@ fn rank(
 }
 
 /// 页签名和设置名优先。同一分类只因路径被命中时，保留一个入口，避免整页重复。
-fn search_results(
-    tabs: &[schema::Tab],
-    settings: &Settings,
-    query: &str,
-    available: impl Fn(&Setting) -> bool,
-    features: &Available,
-) -> Vec<SearchResult> {
+fn search_results(tabs: &[schema::Tab], settings: &Settings, query: &str) -> Vec<SearchResult> {
     let query = query.trim();
     if query.is_empty() {
         return Vec::new();
@@ -125,9 +108,6 @@ fn search_results(
             let mut path_only = None;
             let mut direct = false;
             for setting in &section.settings {
-                if !available(setting) || matches!(setting.control, Control::LanSync) {
-                    continue;
-                }
                 let title = text::setting_title(setting);
                 let shortcut = shortcut_page::combo_value(settings, setting.id);
                 let priority = rank(
@@ -201,7 +181,7 @@ fn search_results(
     }
     let panel_path = i18n::t("preferences:schema.sections.panelShortcuts.title");
     let shortcuts = text::tab_title(TabId::Shortcuts);
-    for (id, title, keys) in shortcut_page::panel_search_entries(settings, features.translate) {
+    for (id, title, keys) in shortcut_page::panel_search_entries(settings) {
         let by_key = keys.iter().any(|key| matches_key(query, key));
         let Some(priority) = (if by_key {
             Some(0)
@@ -286,222 +266,8 @@ fn search_results(
             },
         ));
     }
-    sync_results(query, settings, features, &mut results);
-    for extension in &features.extensions {
-        let title = extensions::name(extension);
-        let Some(priority) = rank(
-            query,
-            &title,
-            &[extension],
-            || false,
-            || text::optional(&format!("preferences:extensions.{extension}.description")),
-        ) else {
-            continue;
-        };
-        results.push((
-            priority,
-            SearchResult {
-                tab: TabId::Extensions,
-                id: "extensions.manager",
-                target: "extensions.manager",
-                title,
-                path: text::tab_title(TabId::Extensions),
-                hint: None,
-                route: Route::Extension(extension.clone()),
-            },
-        ));
-    }
     results.sort_by_key(|(rank, _)| *rank);
     results.into_iter().map(|(_, result)| result).collect()
-}
-
-/// 配对及图片选项未就绪时只提示所需条件，不替用户改动开关。
-fn sync_results(
-    query: &str,
-    settings: &Settings,
-    features: &Available,
-    results: &mut Vec<(u8, SearchResult)>,
-) {
-    use remote_sync::SyncView;
-    let tab = text::tab_title(TabId::Sync);
-    let lan = i18n::t("preferences:remoteSync.views.lan");
-    let remote = i18n::t("preferences:remoteSync.views.remote");
-    let mut push = |id: &'static str,
-                    title: SharedString,
-                    keywords: &[&str],
-                    view: SyncView,
-                    requires_lan: bool| {
-        let label = if view == SyncView::Lan { &lan } else { &remote };
-        let priority = rank(
-            query,
-            &title,
-            keywords,
-            || false,
-            || text::optional(&format!("preferences:schema.settings.{id}.description")),
-        );
-        let Some(priority) = priority.or_else(|| {
-            (id == "sync.lan.devices" && search_matches(query, label, &[])).then_some(4)
-        }) else {
-            return;
-        };
-        let image_parent = match id {
-            "sync.lan.maxImageMb" if !settings.sync.lan.image => Some("sync.lan.image"),
-            "sync.remote.imageQuality" | "sync.remote.maxImageMb"
-                if !settings.sync.remote.image =>
-            {
-                Some("sync.remote.image")
-            }
-            _ => None,
-        };
-        let (target, hint) = if requires_lan && !features.lan_ready {
-            (
-                "sync.lan.enabled",
-                Some(i18n::t("preferences:search.lanRequired")),
-            )
-        } else if let Some(parent) = image_parent {
-            let label = i18n::t(&format!("preferences:schema.settings.{parent}.title"));
-            (
-                parent,
-                Some(i18n::t_args(
-                    "preferences:search.parent",
-                    &[("setting", &label)],
-                )),
-            )
-        } else if id == "sync.remote.enabled"
-            && features.remote_rows.contains(&"sync.remote.create")
-        {
-            ("sync.remote.server", None)
-        } else {
-            (id, None)
-        };
-        let path = if &title == label {
-            tab.clone()
-        } else {
-            format!("{tab} · {label}").into()
-        };
-        results.push((
-            priority,
-            SearchResult {
-                tab: TabId::Sync,
-                id,
-                target,
-                title,
-                path,
-                hint,
-                route: Route::Sync(view),
-            },
-        ));
-    };
-    push(
-        "sync.lan.enabled",
-        lan.clone(),
-        &["lan", "local network", "局域网"],
-        SyncView::Lan,
-        false,
-    );
-    push(
-        "sync.lan.devices",
-        i18n::t("preferences:schema.settings.sync.lan.devices.title"),
-        &[
-            "pair",
-            "device",
-            "手动连接",
-            "connect manually",
-            "局域网同步",
-        ],
-        SyncView::Lan,
-        true,
-    );
-    for (id, title, keywords) in [
-        (
-            "sync.lan.pairingCode",
-            "preferences:lanSync.pairingCode.title",
-            &["pairing code", "配对码"][..],
-        ),
-        (
-            "sync.lan.nearby",
-            "preferences:lanSync.nearby.title",
-            &[
-                "nearby",
-                "手动添加",
-                "添加设备",
-                "按地址配对",
-                "add manually",
-                "add device",
-            ],
-        ),
-        (
-            "sync.lan.addresses",
-            "preferences:lanSync.thisDevice.title",
-            &["ip", "ipv4", "ipv6", "本机地址", "address"],
-        ),
-    ] {
-        push(id, i18n::t(title), keywords, SyncView::Lan, true);
-    }
-    for id in [
-        "sync.lan.deviceName",
-        "sync.lan.text",
-        "sync.lan.image",
-        "sync.lan.onlyFavoritesOrGrouped",
-        "sync.lan.writeClipboard",
-        "sync.lan.maxImageMb",
-    ] {
-        push(
-            id,
-            i18n::t(&format!("preferences:schema.settings.{id}.title")),
-            &[],
-            SyncView::Lan,
-            false,
-        );
-    }
-    push(
-        "sync.remote.enabled",
-        remote.clone(),
-        &["remote sync", "cloud", "internet", "远程同步"],
-        SyncView::Remote,
-        false,
-    );
-    for id in &features.remote_rows {
-        let (title, keywords): (_, &[&str]) = match *id {
-            "sync.remote.server" => (
-                i18n::t("preferences:remoteSync.server.title"),
-                &[
-                    "server",
-                    "self-hosted",
-                    "docker",
-                    "官方服务器",
-                    "自部署",
-                    "url",
-                    "令牌",
-                ],
-            ),
-            "sync.remote.create" => (
-                i18n::t("preferences:remoteSync.setup.createTitle"),
-                &["create sync group"],
-            ),
-            "sync.remote.join" => (
-                i18n::t("preferences:remoteSync.setup.joinTitle"),
-                &["join", "配对码", "pairing code"],
-            ),
-            "sync.remote.devices" => (
-                i18n::t("preferences:remoteSync.devices.title"),
-                &["添加设备", "add device", "配对码", "pairing code"],
-            ),
-            "sync.remote.deviceName" => (
-                i18n::t("preferences:schema.settings.sync.lan.deviceName.title"),
-                &[],
-            ),
-            "sync.remote.fullHistory" if settings.sync.remote.only_favorites_or_grouped => (
-                i18n::t("preferences:remoteSync.history.filteredTitle"),
-                &["同步全部历史", "sync full history"],
-            ),
-            _ => (
-                i18n::t(&format!("preferences:schema.settings.{id}.title")),
-                &[],
-            ),
-        };
-        push(id, title, keywords, SyncView::Remote, false);
-    }
 }
 
 /// 键盘刚移入一行或出现重试操作时，只补齐被裁掉的部分。超高行靠下对齐。
@@ -543,19 +309,7 @@ fn selection(index: usize, key: &str, count: usize) -> usize {
 impl Preferences {
     fn settings_matches(&self, cx: &App) -> Vec<SearchResult> {
         let portable = core_host::core(cx).is_some_and(|core| core.paths().is_portable());
-        search_results(
-            schema::tabs(portable),
-            &self.settings,
-            &self.search_query,
-            |setting| self.setting_available(setting, cx),
-            &Available {
-                extensions: extensions::installed_pages(cx),
-                translate: core_host::core(cx).is_some_and(|core| core.translate_enabled()),
-                remote_rows: self.remote.searchable_rows(),
-                lan_ready: self.settings.sync.lan.enabled
-                    && self.lan_state.as_ref().is_some_and(|state| state.running),
-            },
-        )
+        search_results(schema::tabs(portable), &self.settings, &self.search_query)
     }
 
     /// 目标行可以是动态生成的快捷键、同步选项，或主设置列表的一行。
@@ -565,16 +319,6 @@ impl Preferences {
         row: AnyElement,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let row = if id.starts_with("sync.") {
-            let path = if id == "sync.remote.deviceName" {
-                "sync.lan.deviceName"
-            } else {
-                id
-            };
-            self.with_patch_feedback(id, path, row, cx)
-        } else {
-            row
-        };
         let active = self.highlighted.is_some_and(|(target, _)| target == id);
         let focus = {
             let Ok(mut rows) = self.row_focus.try_borrow_mut() else {
@@ -585,7 +329,7 @@ impl Preferences {
         let handle = focus.handle.clone();
         let scroll = if self.shortcut_detail.is_some() {
             self.shortcut_scroll.clone()
-        } else if self.extension_page.is_some() || self.settings_detail.is_some() {
+        } else if self.settings_detail.is_some() {
             self.detail_scroll.clone()
         } else {
             self.scroll.clone()
@@ -818,27 +562,6 @@ impl Preferences {
                 self.open_shortcut_detail(target, cx);
                 self.reveal_shortcut_trigger(result.id, window, cx);
             }
-            Route::Sync(view) => {
-                self.navigate_to(result.tab, None, window, cx);
-                self.set_sync_view(*view, cx);
-                let target = match view {
-                    remote_sync::SyncView::Lan => self.reveal_lan_target(target, cx),
-                    remote_sync::SyncView::Remote => {
-                        self.remote.reveal(target);
-                        target
-                    }
-                };
-                // 从页签入口或未开启的配对功能进来，首行已经可见，不再额外滚动。
-                let first_row = matches!(target, "sync.lan.enabled" | "sync.remote.enabled")
-                    || (target == "sync.remote.server"
-                        && self
-                            .remote
-                            .state
-                            .as_ref()
-                            .is_some_and(|state| state.server.is_none()));
-                self.focus_target(target, !first_row, window, cx);
-            }
-            Route::Extension(id) => self.open_extension_page(id.clone(), window, cx),
         }
         if let Some(hint) = &result.hint {
             toast::show(Toast::info(hint.clone()), window, cx);
@@ -927,136 +650,10 @@ mod tests {
     use kwikpaste_core::settings::ListDensity;
 
     fn find(settings: &Settings, query: &str, id: &str) -> SearchResult {
-        search_results(
-            schema::tabs(false),
-            settings,
-            query,
-            |_| true,
-            &Available::default(),
-        )
-        .into_iter()
-        .find(|result| result.id == id)
-        .unwrap()
-    }
-
-    #[test]
-    fn sync_search_opens_the_right_page_and_honors_pairing_requirements() {
-        let settings = Settings::default();
-        let hits = |query: &str, ready: bool| {
-            search_results(
-                schema::tabs(false),
-                &settings,
-                query,
-                |_| true,
-                &Available {
-                    remote_rows: vec![
-                        "sync.remote.server",
-                        "sync.remote.create",
-                        "sync.remote.join",
-                    ],
-                    lan_ready: ready,
-                    ..Default::default()
-                },
-            )
-        };
-        let results = hits("远程同步", false);
-        assert_eq!(results[0].route, Route::Sync(remote_sync::SyncView::Remote));
-        assert_eq!(results[0].target, "sync.remote.server");
-        assert_eq!(hits("服务器", false)[0].target, "sync.remote.server");
-        let lan = hits("局域网同步", false);
-        assert_eq!(lan[0].route, Route::Sync(remote_sync::SyncView::Lan));
-        let devices = lan.iter().find(|r| r.id == "sync.lan.devices").unwrap();
-        assert_eq!(devices.target, "sync.lan.enabled");
-        assert!(devices.hint.is_some());
-        let ready = hits("配对设备", true);
-        assert_eq!(ready[0].target, "sync.lan.devices");
-        assert!(ready[0].hint.is_none());
-        for (query, target) in [
-            ("配对码", "sync.lan.pairingCode"),
-            ("附近设备", "sync.lan.nearby"),
-            ("ipv4", "sync.lan.addresses"),
-        ] {
-            assert_eq!(hits(query, true)[0].target, target);
-            assert_eq!(hits(query, false)[0].target, "sync.lan.enabled");
-        }
-        assert!(!settings.sync.lan.enabled);
-    }
-
-    #[test]
-    fn sync_scope_search_targets_the_right_switch_even_before_pairing() {
-        let mut settings = Settings::default();
-        settings.sync.remote.only_favorites_or_grouped = true;
-        let lan = "sync.lan.onlyFavoritesOrGrouped";
-        let remote = "sync.remote.onlyFavoritesOrGrouped";
-        let available = Available {
-            remote_rows: vec!["sync.remote.create", remote, "sync.remote.fullHistory"],
-            ..Default::default()
-        };
-        for query in ["只同步收藏", "分组"] {
-            let hits = search_results(schema::tabs(false), &settings, query, |_| true, &available);
-            for (id, view) in [
-                (lan, remote_sync::SyncView::Lan),
-                (remote, remote_sync::SyncView::Remote),
-            ] {
-                let hit = hits.iter().find(|result| result.id == id).unwrap();
-                assert_eq!(hit.target, id);
-                assert_eq!(hit.route, Route::Sync(view));
-                assert!(hit.hint.is_none());
-            }
-        }
-        let hits = search_results(
-            schema::tabs(false),
-            &settings,
-            "同步全部历史",
-            |_| true,
-            &available,
-        );
-        assert!(
-            hits.iter()
-                .any(|hit| hit.target == "sync.remote.fullHistory")
-        );
-    }
-
-    #[test]
-    fn sync_image_search_respects_server_policy_and_each_image_switch() {
-        let mut settings = Settings::default();
-        settings.sync.lan.image = false;
-        let hits = |settings: &Settings, remote_rows| {
-            search_results(
-                schema::tabs(false),
-                settings,
-                "图片大小上限",
-                |_| true,
-                &Available {
-                    remote_rows,
-                    ..Default::default()
-                },
-            )
-        };
-        let limited = hits(&settings, vec!["sync.remote.image"]);
-        assert!(!limited.iter().any(|r| r.id == "sync.remote.maxImageMb"));
-        let rows = vec!["sync.remote.image", "sync.remote.maxImageMb"];
-        let matches = hits(&settings, rows.clone());
-        let lan = matches
-            .iter()
-            .find(|r| r.id == "sync.lan.maxImageMb")
-            .unwrap();
-        assert_eq!(lan.target, "sync.lan.image");
-        assert!(lan.hint.is_some());
-        let remote = matches
-            .iter()
-            .find(|r| r.id == "sync.remote.maxImageMb")
-            .unwrap();
-        assert_eq!(remote.target, remote.id);
-        assert!(remote.hint.is_none());
-        settings.sync.remote.image = false;
-        let matches = hits(&settings, rows);
-        let remote = matches
-            .iter()
-            .find(|r| r.id == "sync.remote.maxImageMb")
-            .unwrap();
-        assert_eq!(remote.target, "sync.remote.image");
-        assert!(remote.hint.is_some());
+        search_results(schema::tabs(false), settings, query)
+            .into_iter()
+            .find(|result| result.id == id)
+            .unwrap()
     }
 
     #[test]
@@ -1066,15 +663,7 @@ mod tests {
             .shortcuts
             .panel
             .insert("splitSelected".to_owned(), "secondary-d".to_owned());
-        let hits = |query: &str| {
-            search_results(
-                schema::tabs(false),
-                &settings,
-                query,
-                |_| true,
-                &Available::default(),
-            )
-        };
+        let hits = |query: &str| search_results(schema::tabs(false), &settings, query);
         for query in [
             "拆词",
             &text::format_shortcut("CmdOrCtrl+D").replace('+', " + "),
@@ -1091,7 +680,10 @@ mod tests {
                 .iter()
                 .all(|r| r.id != "translateSelected")
         );
-        let paste = hits("粘贴");
+        let paste: Vec<_> = hits("粘贴")
+            .into_iter()
+            .filter(|result| result.tab == TabId::Shortcuts)
+            .collect();
         assert_eq!(paste[0].id, "shortcuts.pastePlain");
         let second = selection(0, "down", paste.len());
         assert_eq!(
@@ -1118,42 +710,11 @@ mod tests {
             ("Control+F12", "shortcuts.switchNext"),
             ("提示位置", "shortcuts.switchHintPosition"),
         ] {
-            let hits = search_results(
-                schema::tabs(false),
-                &settings,
-                query,
-                |_| true,
-                &Available::default(),
-            );
+            let hits = search_results(schema::tabs(false), &settings, query);
             assert_eq!(hits[0].id, id);
             assert_eq!(hits[0].target, "shortcuts.quickSwitch");
             assert!(hits[0].route == Route::Shortcut);
         }
-    }
-
-    #[test]
-    fn installed_extension_names_lead_directly_to_their_controls() {
-        let settings = Settings::default();
-        let available = Available {
-            extensions: vec!["translate".into()],
-            ..Default::default()
-        };
-        let hits = search_results(
-            schema::tabs(false),
-            &settings,
-            &extensions::name("translate"),
-            |_| true,
-            &available,
-        );
-        assert!(
-            hits.iter()
-                .any(|r| r.route == Route::Extension("translate".into()))
-        );
-        assert!(
-            !hits
-                .iter()
-                .any(|r| r.route == Route::Extension("screenshot".into()))
-        );
     }
 
     #[test]
@@ -1190,73 +751,19 @@ mod tests {
         let settings = Settings::default();
         let image = find(&settings, "20–100", "appearance.imageMaxHeight");
         let category = text::tab_title(TabId::Appearance);
-        let hits = search_results(
-            schema::tabs(false),
-            &settings,
-            &category,
-            |_| true,
-            &Available::default(),
-        );
+        let hits = search_results(schema::tabs(false), &settings, &category);
         assert!(hits.iter().any(|hit| hit.tab == TabId::Appearance));
         let section = i18n::t("preferences:schema.sections.cards.title");
-        let hits = search_results(
-            schema::tabs(false),
-            &settings,
-            &section,
-            |_| true,
-            &Available::default(),
-        );
+        let hits = search_results(schema::tabs(false), &settings, &section);
         assert_eq!(
             hits.iter()
                 .filter(|hit| hit.tab == TabId::Appearance && hit.title == section)
                 .count(),
             1
         );
-        let hits = search_results(
-            schema::tabs(false),
-            &settings,
-            &image.title,
-            |_| true,
-            &Available::default(),
-        );
+        let hits = search_results(schema::tabs(false), &settings, &image.title);
         assert_eq!(hits.first().map(|result| result.id), Some(image.id));
-        assert!(
-            search_results(
-                schema::tabs(false),
-                &settings,
-                "   ",
-                |_| true,
-                &Available::default()
-            )
-            .is_empty()
-        );
-        assert!(
-            search_results(
-                schema::tabs(false),
-                &settings,
-                "zzzz",
-                |_| true,
-                &Available::default()
-            )
-            .is_empty()
-        );
-    }
-
-    #[test]
-    fn unavailable_extension_rows_are_excluded() {
-        let settings = Settings::default();
-        let ocr = find(&settings, "ocr", "ocr.status");
-        let hits = search_results(
-            schema::tabs(false),
-            &settings,
-            "ocr",
-            |setting| setting.id != ocr.id && !setting.id.starts_with("shortcuts.screenshot"),
-            &Available::default(),
-        );
-        assert!(
-            hits.iter()
-                .all(|hit| hit.id != ocr.id && !hit.id.starts_with("shortcuts.screenshot"))
-        );
-        assert!(hits.iter().any(|hit| hit.id == "extensions.manager"));
+        assert!(search_results(schema::tabs(false), &settings, "   ",).is_empty());
+        assert!(search_results(schema::tabs(false), &settings, "zzzz",).is_empty());
     }
 }

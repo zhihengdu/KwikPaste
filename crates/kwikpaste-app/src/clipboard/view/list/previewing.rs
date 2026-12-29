@@ -18,10 +18,7 @@ use gpui::{
     AnyElement, AnyWindowHandle, AsyncApp, Bounds, Context, IntoElement as _, Pixels, Point,
     ScrollDelta, Styled as _, Subscription, Task, Window, canvas,
 };
-use kwikpaste_core::{
-    clipboard::{ClipboardFragment, word_spans},
-    settings::PreviewHoverDelayMs,
-};
+use kwikpaste_core::{clipboard::ClipboardFragment, settings::PreviewHoverDelayMs};
 use kwikpaste_ui::theme;
 
 use super::{ClipboardList, Pointer, ops::error_toast};
@@ -31,9 +28,9 @@ use crate::{
             actions::OpenTarget,
             preview::{self, HEADER_HEIGHT, MAX_ZOOM, RectF},
         },
-        source::{Preview, PreviewContentMetrics, PreviewTextView, TranslationView},
+        source::{Preview, PreviewContentMetrics, PreviewTextView},
         view::preview::{
-            ImageTextView, PreviewEvent, PreviewWindow, TranslationZone, WordArea,
+            PreviewEvent, PreviewWindow,
             native::{self, NativePreview},
             snippet_label,
         },
@@ -75,8 +72,6 @@ pub(super) struct Previewing {
     /// 这台机器上建不了预览窗（macOS 还没做，或建窗失败）。
     unavailable: bool,
     session: Option<(Arc<str>, PreviewTrigger)>,
-    /// 正在看识别文字（而不是图片本身）的图片记录；换了记录或关上预览就回到图片。
-    image_text: Option<Arc<str>>,
     /// 上一次摆好的预览窗：同一条换视图时沿用它的顶边；关上预览就清掉。
     placed: Option<(Arc<str>, preview::Geometry)>,
     /// 「拆词」临时换的文本方式，只管这一次预览（键盘换当前项时跟着走），不写进设置；关上预览就清掉。
@@ -238,7 +233,6 @@ impl ClipboardList {
             }
             PreviewEvent::TextView(view) => self.switch_preview_text_view(*view, cx),
             PreviewEvent::Words { paste } => self.use_preview_words(*paste, cx),
-            PreviewEvent::ImageText(view) => self.switch_preview_image_text(*view, cx),
             PreviewEvent::Snippet(text) => self.copy_preview_snippet(text.clone(), cx),
             PreviewEvent::PasteSnippet(text) => {
                 if let Some((id, _)) = self.previewing.session.clone() {
@@ -262,17 +256,6 @@ impl ClipboardList {
                 cx.reveal_path(Path::new(path.as_ref()));
             }
             PreviewEvent::EditText => self.edit_preview_text(cx),
-            PreviewEvent::Translate => {
-                self.act_on_previewed(cx, |list, id, window, cx| list.translate(id, window, cx))
-            }
-            PreviewEvent::CopyTranslation => self.act_on_previewed(cx, |list, id, window, cx| {
-                list.copy_translation(id, window, cx)
-            }),
-            PreviewEvent::PasteTranslation => {
-                if let Some((id, _)) = self.previewing.session.clone() {
-                    self.paste_translation(id, cx);
-                }
-            }
         }
     }
 
@@ -290,35 +273,6 @@ impl ClipboardList {
                 .ok();
         })
         .detach();
-    }
-
-    /// 对正在预览的记录执行一个要用面板窗口的操作（提示显示在面板上）。
-    fn act_on_previewed(
-        &mut self,
-        cx: &mut Context<Self>,
-        action: impl FnOnce(&mut Self, Arc<str>, &mut Window, &mut Context<Self>) + 'static,
-    ) {
-        let Some((id, _)) = self.previewing.session.clone() else {
-            return;
-        };
-        let window = self.window;
-        cx.spawn(async move |list, cx| {
-            window
-                .update(cx, |_, window, cx| {
-                    list.update(cx, |list, cx| action(list, id, window, cx))
-                })
-                .ok();
-        })
-        .detach();
-    }
-
-    /// 正在预览的记录的翻译有了变化：按新状态重开预览，尺寸跟着变，位置沿用上一次的顶边。
-    pub(super) fn refresh_preview_translation(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
-        if let Some((current, trigger)) = self.previewing.session.clone()
-            && id.is_none_or(|id| *current == *id)
-        {
-            self.open_preview(current, trigger, cx);
-        }
     }
 
     /// 点了预览里的链接 / 邮箱：关掉预览，交给浏览器或邮件客户端。
@@ -528,54 +482,15 @@ impl ClipboardList {
         let request = self.previewing.request;
         self.previewing.session = Some((id.clone(), trigger));
         self.previewing.hover_timer = None;
-        if self.previewing.image_text.as_ref() != Some(&id) {
-            self.previewing.image_text = None;
-        }
-        // 识别出文字的图片给「图片 / 文字」切换；看文字时取识别文字的文本预览，取不到就退回图片。
-        let has_text = self.model.find(&id).is_some_and(|item| item.has_image_text)
-            && crate::core_host::core(cx).is_none_or(|core| core.ocr_enabled());
-        let mut image_text = has_text.then(|| {
-            if self.previewing.image_text.is_some() {
-                ImageTextView::Text
-            } else {
-                ImageTextView::Image
-            }
-        });
-        let (future, fallback) = if image_text == Some(ImageTextView::Text) {
-            (
-                self.source.image_text_preview(id.clone()),
-                Some(self.source.preview(id.clone())),
-            )
-        } else {
-            (self.source.preview(id.clone()), None)
-        };
-        let translation = self.source.translation(id.clone());
+        let future = self.source.preview(id.clone());
         let window = self.window;
 
         cx.spawn(async move |list, cx| {
-            let mut preview = match future.await {
+            let preview = match future.await {
                 Ok(preview) => preview,
                 Err(err) => {
                     log::warn!("preview of {id} is unavailable: {err:#}");
                     None
-                }
-            };
-            if preview.is_none()
-                && let Some(fallback) = fallback
-            {
-                image_text = Some(ImageTextView::Image);
-                preview = fallback.await.unwrap_or_else(|err| {
-                    log::warn!("preview of {id} is unavailable: {err:#}");
-                    None
-                });
-            }
-            // 图片记录（包括正在看图中文字时）没有翻译。
-            let translation = match translation.await {
-                Ok(view) if image_text.is_none() => view,
-                Ok(_) => TranslationView::default(),
-                Err(err) => {
-                    log::warn!("translation of {id} is unavailable: {err:#}");
-                    TranslationView::default()
                 }
             };
             // 指针刚换到这张卡片时，它的位置要等面板画完下一帧才记下；数据往往先到。
@@ -591,18 +506,7 @@ impl ClipboardList {
                         if list.previewing.request != request {
                             return None;
                         }
-                        if image_text != Some(ImageTextView::Text) {
-                            list.previewing.image_text = None;
-                        }
-                        list.place_preview(
-                            &id,
-                            trigger,
-                            preview,
-                            image_text,
-                            translation,
-                            window,
-                            cx,
-                        )
+                        list.place_preview(&id, trigger, preview, window, cx)
                     })
                     .ok()
                     .flatten()
@@ -641,7 +545,6 @@ impl ClipboardList {
         self.previewing.hide_timer = None;
         self.previewing.follow_timer = None;
         self.previewing.pointer_inside = false;
-        self.previewing.image_text = None;
         self.previewing.placed = None;
         self.previewing.text_view = None;
         self.previewing.zoom = None;
@@ -701,20 +604,15 @@ impl ClipboardList {
         }
     }
 
-    /// 预览里选中的词，原文或译文（Enter / Mod+C 作用于它们，1.x `getPreviewWordsFragment`）。
+    /// 预览里选中的词（Enter / Mod+C 作用于它们，1.x `getPreviewWordsFragment`）。
     pub fn preview_words(&self, cx: &gpui::App) -> Option<(Arc<str>, ClipboardFragment)> {
         let (id, _) = self.previewing.session.as_ref()?;
         let panel = self.previewing.window.as_ref()?.panel.read(cx);
         if panel.item_id() != Some(&**id) {
             return None;
         }
-        let (area, indices) = panel.selected_words()?;
-        let fragment = match area {
-            WordArea::Translation => ClipboardFragment::TranslationWords { indices },
-            WordArea::Original if self.previewing.image_text.as_ref() == Some(id) => {
-                ClipboardFragment::ImageWords { indices }
-            }
-            WordArea::Original => ClipboardFragment::Words { indices },
+        let fragment = ClipboardFragment::Words {
+            indices: panel.selected_words()?,
         };
         Some((id.clone(), fragment))
     }
@@ -821,15 +719,6 @@ impl ClipboardList {
         .detach();
     }
 
-    /// 图片在「图片」和「图中文字」之间切换：按选中的一面重开当前预览（尺寸也跟着变）。
-    fn switch_preview_image_text(&mut self, view: ImageTextView, cx: &mut Context<Self>) {
-        let Some((id, trigger)) = self.previewing.session.clone() else {
-            return;
-        };
-        self.previewing.image_text = (view == ImageTextView::Text).then(|| id.clone());
-        self.open_preview(id, trigger, cx);
-    }
-
     /// 按卡片位置算出预览窗在屏幕上的位置，换好内容，返回要显示的原生窗口与位置。
     #[allow(clippy::too_many_arguments)]
     fn place_preview(
@@ -837,8 +726,6 @@ impl ClipboardList {
         id: &Arc<str>,
         trigger: PreviewTrigger,
         preview: Option<Preview>,
-        image_text: Option<ImageTextView>,
-        translation: TranslationView,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<(Rc<NativePreview>, kwikpaste_os::geometry::Rect, u32)> {
@@ -916,49 +803,6 @@ impl ClipboardList {
             }
             _ => 0.,
         };
-        // 译文和正文同宽、同字号，折行用同一个函数；选词视图里译文也拆成词块（太长、只拆得了开头的
-        // 仍按纯文本）。高度按面板实际收到的译文区算，两边一致。
-        let words_view = matches!(measured_metrics, Some(PreviewContentMetrics::Words { .. }));
-        let zone = (translation.translatable || translation.translation.is_some()).then(|| {
-            let text = translation
-                .translation
-                .as_ref()
-                .map(|done| done.text.as_str());
-            let rows = text
-                .map(|text| preview::text_rows(text, wrap_width, text_scale, cx))
-                .unwrap_or_default();
-            let words = text
-                .filter(|_| words_view)
-                .map(word_spans)
-                .and_then(|(words, truncated)| (!truncated).then_some(words))
-                .unwrap_or_default();
-            TranslationZone {
-                view: translation,
-                rows,
-                words,
-            }
-        });
-        let translation_height = zone.as_ref().map_or(0., |zone| {
-            let text = zone.text().unwrap_or_default();
-            let body = if zone.words.is_empty() {
-                preview::translation_rows_height(zone.rows.len())
-            } else if let PreviewContentMetrics::Words { chips } = preview::measure_metrics(
-                &preview::words_metrics(text, &zone.words),
-                Some(text),
-                &zone.words,
-                text_scale,
-                window,
-                cx,
-            ) {
-                preview::translation_words_height(
-                    &chips,
-                    preview::chips_content_width(&place.monitor, text_scale),
-                )
-            } else {
-                0.
-            };
-            preview::translation_height(&zone.view, body)
-        });
         let zoom = self.previewing.zoom.unwrap_or(1.);
         let geometry = preview::geometry(
             place.card,
@@ -966,7 +810,6 @@ impl ClipboardList {
             place.monitor,
             measured_metrics.as_ref(),
             snippets_height,
-            translation_height,
             prefer_left,
             f64::from(self.settings.clipboard.preview.gap),
             text_scale,
@@ -985,7 +828,7 @@ impl ClipboardList {
         preview_window.panel.update(cx, |panel, cx| {
             panel.snippet_colors = snippet_colors;
             panel.links = links;
-            panel.set(preview, rows, text_view, image_box, image_text, zone, cx)
+            panel.set(preview, rows, text_view, image_box, cx)
         });
 
         Some((

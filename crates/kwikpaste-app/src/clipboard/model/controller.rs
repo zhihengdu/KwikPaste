@@ -3,7 +3,7 @@
 //! - 当前项（“选中”）只有一个：没有显式选中时，第一个可见的项就是当前项；
 //!   指针移进卡片就把它设为当前项，键盘和指针共用一个选中。
 //! - ↑/↓ 夹在首尾、不循环；目标行没加载时先发请求，这一次移动作废（与 1.x 相同）。
-//! - 剪贴板有新内容时：面板隐藏时立即重拉第一页（再显示总会回到顶部，显示时数据已经是新的）；
+//! - 剪贴板有新内容时：面板隐藏时合并挂起，重新显示时刷新一次；
 //!   显示中不在顶部只记挂起，回到顶部的那一帧再刷新（附录 D L3）。已有记录被复用时例外：
 //!   就地重拉当前范围，让它马上离开原位、排到顶部，视口锚点由视图保持。
 
@@ -47,10 +47,6 @@ pub enum ListUpdate {
     Cleaned { removed: u64 },
     /// 历史数据整体换了一份：导入备份、切换存储位置（core `ClipboardReloaded`，1.x `imported`）。
     Reloaded,
-    /// 图片文字识别有了进展或开关变了（core `OcrChanged`）：刷新搜索结果和图片能力。
-    ImageTextChanged,
-    /// 文本记录的翻译状态或译文变了（core `TranslationChanged`）：刷新卡片上的译文和可用动作。
-    TranslationChanged,
 }
 
 /// 收到列表变化后要做的事。
@@ -242,26 +238,13 @@ impl ListController {
                 }
                 false
             }
-            ListUpdate::ImageTextChanged => {
-                if !self.filter.may_include_existing(Some(ItemKind::Image)) {
-                    return UpdateAction::Ignore;
-                }
-                false
-            }
-            ListUpdate::TranslationChanged => {
-                if !self.filter.may_include_existing(Some(ItemKind::Text)) {
-                    return UpdateAction::Ignore;
-                }
-                false
-            }
         };
         if reset_selection {
             self.selected = None;
         }
-        // 隐藏时立即重拉：不打断任何人的浏览位置，显示时也不用再等一次查询。
+        // 隐藏时只标脏。Shown 会消费一次，Freshness 会拦住针对旧快照的粘贴按键。
         if !visible {
-            self.pending_reload = false;
-            return UpdateAction::ReloadNow { reset_selection };
+            return self.request_reload_at_top(false, reset_selection);
         }
         if !at_top
             && matches!(
@@ -269,8 +252,7 @@ impl ListController {
                 ListUpdate::Upserted {
                     deduplicated: true,
                     ..
-                } | ListUpdate::ImageTextChanged
-                    | ListUpdate::TranslationChanged
+                }
             )
         {
             return UpdateAction::RefreshInPlace;
@@ -324,11 +306,7 @@ impl ListController {
 mod tests {
     use chrono::{TimeZone, Utc};
 
-    use super::super::{
-        filter::Category,
-        item::Platform,
-        list_model::{FetchRequest, Page},
-    };
+    use super::super::list_model::{FetchRequest, Page};
     use super::*;
 
     fn item(id: &str, pinned: bool) -> Arc<ListItem> {
@@ -344,14 +322,11 @@ mod tests {
             is_favorite: false,
             is_pinned: pinned,
             is_sensitive: false,
-            platform: Platform::Windows,
             note: None,
             created_at: Utc.timestamp_opt(0, 0).single().unwrap_or_default(),
             source_app_id: None,
             source_app_name: None,
             source_app_icon_path: None,
-            origin_device_id: None,
-            origin_device_name: None,
             image_thumbnail_path: None,
             file_entries: None,
             files_preview_kind: None,
@@ -359,10 +334,6 @@ mod tests {
             color_preview: None,
             quick_snippets: Vec::new(),
             image_display: None,
-            has_image_text: false,
-            image_text_snippet: None,
-            translation: None,
-            translating: false,
         })
     }
 
@@ -639,37 +610,33 @@ mod tests {
     }
 
     #[test]
-    fn hidden_panel_reloads_right_away() {
+    fn hidden_updates_coalesce_until_show() {
         let mut controller = ListController::new();
         controller.hover(&"r1".into());
-        let action = controller.on_update(
-            &ListUpdate::Upserted {
+        for i in 0..100 {
+            let update = ListUpdate::Upserted {
                 id: "r1".into(),
                 kind: ItemKind::Text,
-                deduplicated: false,
+                deduplicated: i % 2 == 0,
                 group_id: None,
-            },
-            false,
-            false,
-        );
-
+            };
+            assert_eq!(
+                controller.on_update(&update, false, i % 3 == 0),
+                UpdateAction::Defer {
+                    reset_selection: false
+                }
+            );
+        }
         assert_eq!(
-            action,
-            UpdateAction::ReloadNow {
-                reset_selection: false
-            },
-            "not at the top does not matter while hidden"
-        );
-        assert!(!controller.has_pending_reload());
-
-        let cleaned = controller.on_update(&ListUpdate::Cleaned { removed: 3 }, false, true);
-        assert_eq!(
-            cleaned,
-            UpdateAction::ReloadNow {
+            controller.on_update(&ListUpdate::Cleaned { removed: 3 }, false, true),
+            UpdateAction::Defer {
                 reset_selection: true
             }
         );
         assert!(controller.selected().is_none());
+        controller.on_shown();
+        assert!(controller.take_reload_at_top(true));
+        assert!(!controller.take_reload_at_top(true));
     }
 
     #[test]
@@ -693,59 +660,6 @@ mod tests {
             }
         );
         assert!(controller.selected().is_none());
-    }
-
-    /// 识别进展刷新图片能力和搜索结果，而且不清掉当前选中。
-    #[test]
-    fn image_text_progress_refreshes_image_capabilities_without_a_search() {
-        let mut controller = ListController::new();
-        controller.hover(&"r1".into());
-        assert_eq!(
-            controller.on_update(&ListUpdate::ImageTextChanged, true, true),
-            UpdateAction::ReloadNow {
-                reset_selection: false
-            }
-        );
-
-        for filter in [
-            ListFilter {
-                range: super::super::filter::Range::Favorite,
-                ..ListFilter::default()
-            },
-            ListFilter {
-                group_id: Some("group".into()),
-                ..ListFilter::default()
-            },
-        ] {
-            controller.set_filter(filter);
-            assert_eq!(
-                controller.on_update(&ListUpdate::ImageTextChanged, true, false),
-                UpdateAction::RefreshInPlace
-            );
-        }
-
-        controller.set_filter(ListFilter {
-            keyword: "发票".into(),
-            ..ListFilter::default()
-        });
-        controller.hover(&"r1".into());
-        assert_eq!(
-            controller.on_update(&ListUpdate::ImageTextChanged, true, true),
-            UpdateAction::ReloadNow {
-                reset_selection: false
-            }
-        );
-        assert_eq!(controller.selected().map(|id| &**id), Some("r1"));
-
-        controller.set_filter(ListFilter {
-            keyword: "发票".into(),
-            category: Some(Category::Text),
-            ..ListFilter::default()
-        });
-        assert_eq!(
-            controller.on_update(&ListUpdate::ImageTextChanged, true, true),
-            UpdateAction::Ignore
-        );
     }
 
     #[test]

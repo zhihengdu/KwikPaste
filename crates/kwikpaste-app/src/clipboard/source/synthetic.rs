@@ -13,7 +13,7 @@ use chrono::{DateTime, Duration, TimeZone as _, Utc};
 use kwikpaste_core::clipboard::{QuickSnippet, SnippetKind};
 
 use crate::clipboard::model::item::{
-    FileRow, FilesPreview, ItemAction, ItemKind, ListItem, Platform, SubKind,
+    FileRow, FilesPreview, ItemAction, ItemKind, ListItem, SubKind,
 };
 
 /// 合成资源的默认目录：`<临时目录>/kwikpaste-native-fixtures`。
@@ -359,8 +359,7 @@ pub fn item(assets: &AssetSet, index: usize, options: GenerateOptions) -> ListIt
         (None, None)
     };
 
-    let synced = !pinned && r3.is_multiple_of(23);
-    let app = (!synced).then(|| r % APP_NAMES.len() as u64);
+    let app = (pinned || !r3.is_multiple_of(23)).then(|| r % APP_NAMES.len() as u64);
     let note = (kind == ItemKind::Text && (r3 >> 16) % 100 < 6)
         .then(|| pick(NOTES, r3).map(Arc::from))
         .flatten();
@@ -396,18 +395,11 @@ pub fn item(assets: &AssetSet, index: usize, options: GenerateOptions) -> ListIt
         is_favorite: pinned || r2.is_multiple_of(10),
         is_pinned: pinned,
         is_sensitive,
-        platform: if r.is_multiple_of(2) {
-            Platform::Windows
-        } else {
-            Platform::Macos
-        },
         note,
         created_at: base_time() - Duration::minutes(7 * index as i64),
         source_app_id: app.map(|app| Arc::from(format!("app.synthetic.{app}"))),
         source_app_name: app.and_then(|app| pick(APP_NAMES, app).map(Arc::from)),
         source_app_icon_path: app.and_then(|app| pick(&assets.app_icons, app)),
-        origin_device_id: synced.then(|| Arc::from("device-synthetic")),
-        origin_device_name: synced.then(|| Arc::from("Pixel 9")),
         image_thumbnail_path: thumbnail,
         file_entries,
         files_preview_kind,
@@ -417,10 +409,6 @@ pub fn item(assets: &AssetSet, index: usize, options: GenerateOptions) -> ListIt
             .flatten(),
         quick_snippets,
         image_display: None,
-        has_image_text: false,
-        image_text_snippet: None,
-        translation: None,
-        translating: false,
     }
 }
 
@@ -559,7 +547,6 @@ mod tests {
         ));
         assert!(has(&|item| item.note.is_some()));
         assert!(has(&|item| item.shows_sensitive_mark()));
-        assert!(has(&|item| item.origin_device_name.is_some()));
         assert!(has(&|item| !item.quick_snippets.is_empty()));
 
         assert!(first.iter().take(2).all(|item| item.is_pinned));

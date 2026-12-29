@@ -71,10 +71,6 @@ pub enum IconName {
     KeyRound,
     /// 1.x `i-lucide:keyboard`：快捷键列表。
     Keyboard,
-    /// `lucide:languages`：译文、翻译按钮。
-    Languages,
-    /// 1.x `i-lucide:laptop`：来自 macOS 设备的同步记录。
-    Laptop,
     /// `lucide:link`：链接类型。
     Link,
     /// 1.x `i-lucide:list-checks`：多选。
@@ -83,10 +79,7 @@ pub enum IconName {
     ListFilter,
     /// 1.x `i-lucide:mail`：发送邮件。
     Mail,
-    /// 1.x `i-lucide:monitor`：来自 Windows 设备的同步记录。
     Monitor,
-    /// `lucide:smartphone`：来自手机微信输入法的同步记录。
-    Smartphone,
     Moon,
     /// 1.x `i-lucide:notebook-pen`：便签。
     NotebookPen,
@@ -104,8 +97,6 @@ pub enum IconName {
     RotateCw,
     /// `lucide:scan-qr-code`：大图预览识别二维码。
     ScanQrCode,
-    /// `i-lucide:scan-text`：图片里识别出的文字。
-    ScanText,
     Search,
     Settings,
     /// 1.x `i-lucide:settings-2`：管理分组。
@@ -133,24 +124,6 @@ pub enum IconName {
     Trash2,
     /// `lucide:type`：富文本类型。
     Type,
-    /// 截图扩展的标注工具、撤销重做和长截图。
-    Pointer,
-    Square,
-    Circle,
-    ArrowUpRight,
-    Minus,
-    PenLine,
-    Highlighter,
-    NumberCircle,
-    Mosaic,
-    Droplet,
-    Eraser,
-    Undo,
-    Redo,
-    ScrollText,
-    Play,
-    Pause,
-    SquareFill,
     /// 自绘标题栏的窗口按钮（Fluent 字形）。
     WindowClose,
     WindowMaximize,
@@ -197,18 +170,14 @@ impl IconName {
             Self::ImageOff => "lucide-image-off.svg",
             Self::KeyRound => "lucide-key-round.svg",
             Self::Keyboard => "lucide-keyboard.svg",
-            Self::Languages => "lucide-languages.svg",
-            Self::Laptop => "lucide-laptop.svg",
             Self::ListChecks => "lucide-list-checks.svg",
             Self::Mail => "lucide-mail.svg",
             Self::Monitor => "lucide-monitor.svg",
-            Self::Smartphone => "lucide-smartphone.svg",
             Self::NotebookPen => "lucide-notebook-pen.svg",
             Self::Pencil => "lucide-pencil.svg",
             Self::PinWindow => "lets-icons-pin.svg",
             Self::PictureInPicture => "lucide-picture-in-picture-2.svg",
             Self::PushPin => "ph-push-pin-bold.svg",
-            Self::ScanText => "lucide-scan-text.svg",
             Self::Settings2 => "lucide-settings-2.svg",
             Self::SettingLine => "lets-icons-setting-line.svg",
             Self::SquareArrowOutUpRight => "lucide-square-arrow-out-up-right.svg",
@@ -216,23 +185,6 @@ impl IconName {
             Self::TriangleAlert => "lucide-triangle-alert.svg",
             Self::Trash => "lucide-trash.svg",
             Self::Trash2 => "lucide-trash-2.svg",
-            Self::Pointer => "lucide-mouse-pointer-2.svg",
-            Self::Square => "lucide-square.svg",
-            Self::Circle => "lucide-circle.svg",
-            Self::ArrowUpRight => "lucide-move-up-right.svg",
-            Self::Minus => "lucide-minus.svg",
-            Self::PenLine => "lucide-pen-line.svg",
-            Self::Highlighter => "lucide-highlighter.svg",
-            Self::NumberCircle => "ph-number-circle-one-bold.svg",
-            Self::Mosaic => "lucide-grid-3x3.svg",
-            Self::Droplet => "lucide-droplet.svg",
-            Self::Eraser => "lucide-eraser.svg",
-            Self::Undo => "lucide-undo-2.svg",
-            Self::Redo => "lucide-redo-2.svg",
-            Self::ScrollText => "lucide-scroll-text.svg",
-            Self::Play => "lucide-play.svg",
-            Self::Pause => "lucide-pause.svg",
-            Self::SquareFill => "ph-square-fill.svg",
             _ => return None,
         })
     }
@@ -361,7 +313,6 @@ mod tests {
             IconName::GroupImage,
             IconName::GroupText,
             IconName::Keyboard,
-            IconName::Languages,
             IconName::ListChecks,
             IconName::Mail,
             IconName::Pencil,
@@ -369,29 +320,11 @@ mod tests {
             IconName::PictureInPicture,
             IconName::Settings2,
             IconName::SettingLine,
-            IconName::Smartphone,
             IconName::SquareArrowOutUpRight,
             IconName::TextSelect,
             IconName::Trash,
             IconName::Trash2,
             IconName::PushPin,
-            IconName::Pointer,
-            IconName::Square,
-            IconName::Circle,
-            IconName::ArrowUpRight,
-            IconName::Minus,
-            IconName::PenLine,
-            IconName::Highlighter,
-            IconName::NumberCircle,
-            IconName::Mosaic,
-            IconName::Droplet,
-            IconName::Eraser,
-            IconName::Undo,
-            IconName::Redo,
-            IconName::ScrollText,
-            IconName::Play,
-            IconName::Pause,
-            IconName::SquareFill,
         ];
         for icon in all {
             match (icon.exported(), icon.kit()) {

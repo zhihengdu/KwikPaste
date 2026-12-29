@@ -1,7 +1,5 @@
 {
   "about": {
-    "checkUpdates": "Check for updates",
-    "latest": "Up to date",
     "portable": "Portable"
   },
   "autoGroup": {
@@ -100,18 +98,18 @@
   "customRules": {
     "action": "Action",
     "actions": {
-      "ignore": "Don't record",
+      "ignore": "Exclude",
       "sensitive": "Sensitive",
-      "snippet": "Quick snippet"
+      "snippet": "Quick snippet",
+      "include": "Include"
     },
     "add": "Add rule",
     "delete": "Delete",
     "edit": "Edit rule",
-    "empty": "No text matching rules yet",
+    "cleanup": "History cleanup settings",
     "fromTemplate": "Add from template",
-    "matches": "{{count}} matches",
     "name": "Name",
-    "pattern": "Regular expression",
+    "pattern": "Expression",
     "templates": {
       "identity": "Mainland ID number",
       "ipv4": "IPv4 address",
@@ -120,178 +118,63 @@
       "ticket": "Ticket number",
       "tracking": "CN tracking number"
     },
-    "test": "Test text"
-  },
-  "extensions": {
-    "catalog": {
-      "checked": "Checked for available versions",
-      "failed": "Unable to load the extension catalog. Check your connection and try again.",
-      "installed": "Installed",
-      "loading": "Checking for available versions…",
-      "modelsUnavailable": "No recognition models are available to download.",
-      "more": "More Extensions",
-      "notAvailable": "No version available",
-      "offline": "Offline mode is on. Downloads and updates are paused.",
-      "partial": "Some extensions have no installable version right now.",
-      "retry": "Reload extension catalog",
-      "retryFailed": "Could not reload the extension catalog",
-      "service": "The extension service is unavailable.",
-      "unavailable": "No versions are available to install. You can still view extension details.",
-      "viewSettings": "View Settings"
+    "test": "Test text",
+    "builtins": {
+      "uuid": "UUID",
+      "json": "JSON",
+      "sql": "SQL",
+      "command": "Command line",
+      "stack": "Stack trace",
+      "log": "Multiline log",
+      "markdown": "Markdown",
+      "code": "Code",
+      "url": "URL",
+      "email": "Email",
+      "ip": "IP address",
+      "domain": "Domain",
+      "windowsPath": "Windows path",
+      "macPath": "macOS path",
+      "dateTime": "Date and time",
+      "commit": "Git commit hash",
+      "base64": "Possible Base64",
+      "userId": "User / business ID",
+      "digits": "Digits",
+      "letters": "English letters",
+      "mixed": "Alphanumeric ID",
+      "snake": "snake_case",
+      "camel": "camelCase",
+      "kebab": "kebab-case",
+      "text": "Plain text (fallback)"
     },
-    "details": {
-      "feature": "What it does",
-      "how": "How it works",
-      "privacy": "Privacy"
+    "modes": {
+      "detect": "Built-in detection",
+      "exact": "Exact",
+      "contains": "Contains",
+      "prefix": "Prefix",
+      "suffix": "Suffix",
+      "regex": "Regular expression",
+      "legacy": "Legacy regex"
     },
-    "downloading": "Downloading {{percent}}%",
-    "enable": "Enable {{name}}",
-    "install": "Install",
-    "installing": "Installing…",
-    "ocr": {
-      "description": "Recognizes text in images for search and copying.",
-      "feature": "Recognizes the text in images you copy. You can then find an image by its text, use “Copy Text in Image” from the context menu, or switch the preview to Text to pick and copy part of it.",
-      "how": "Uses the system's built-in text recognition: Windows.Media.Ocr on Windows and the Vision framework on macOS. Recognition runs in a separate background process that starts only when there are new images and exits when it is done, so it doesn't stay in memory. Supported languages depend on the language packs installed on the system. You can also download a PP-OCRv6 engine, which is more accurate than system recognition on Windows.",
-      "name": "Text recognition",
-      "privacy": "Recognition happens entirely on this device. Neither images nor recognized text are uploaded.",
-      "uninstallContent": "New images will no longer be recognized; recognized text is kept."
-    },
-    "ocrModelUninstallContent": "Uninstall {{name}}? Previously recognized text will be kept.",
-    "ocrModelUninstallTitle": "Uninstall recognition model",
-    "retry": "Retry",
-    "screenshot": {
-      "captureFailed": "Screen capture failed",
-      "description": "Select an area of the screen to annotate, copy, save or pin it, take a scrolling capture, recognize its text or translate it.",
-      "extensionOpen": "View",
-      "feature": "Press the shortcut and the screen freezes; drag to select an area or click a window, then annotate it and copy, save or pin it to the screen, or take a scrolling capture. After capturing you can also recognize the text, or put the translation right over the original.",
-      "how": "Capture and annotations run locally. On Windows x64, choose a PP-OCRv6 model to read text; macOS uses the system's Vision framework unless you choose a PP-OCRv6 model. The Translate extension then translates it. Capture on macOS requires version 12.3 or later.",
-      "name": "Screenshot",
-      "needsMac": "Requires macOS 12.3 or later",
-      "openSettings": "Open System Settings",
-      "permission": "Screenshot needs the Screen Recording permission. Turn on KwikPaste under System Settings → Privacy & Security → Screen Recording, then restart KwikPaste.",
-      "privacy": "Screenshots are processed on this computer and are not saved by default. Only the recognized text is sent, to the service chosen in the Translate extension; the picture itself is never uploaded.",
-      "recognition": "Screenshot text recognition",
-      "recognitionDisabled": "Enable the Text recognition extension to recognize and translate screenshots.",
-      "recognitionGroup": "Text Recognition & Translation",
-      "recognitionMissing": "Install and enable the Text recognition extension to recognize and translate screenshots.",
-      "recognitionSystem": "Uses the system's built-in text recognition. No model to download.",
-      "storeHistory": "Save screenshots to clipboard history",
-      "storeHistoryDescription": "Every screenshot is saved as an image item with its recognized text, so you can find it by that text later. When off, only what you copy out goes into history.",
-      "toolbarCapsule": "Keep common actions in one row. Open Annotate for tools or More for undo, redo and scrolling capture.",
-      "toolbarGrouped": "All annotation tools, undo and capture actions are one click away in a single row.",
-      "toolbarStacked": "Annotation tools and undo sit above capture actions. Handy for frequent edits or narrow selections.",
-      "toolbarTitle": "Screenshot toolbar",
-      "toolbarUpdate": "Your choice is saved. Update Screenshot in Extensions to use the new toolbar.",
-      "translate": "Translation languages and service",
-      "translateDisabled": "Enable the Translate extension to translate screenshots.",
-      "translateMissing": "Install and enable the Translate extension to translate screenshots.",
-      "translateSummary": "{{first}} ⇄ {{second}} · {{engine}}",
-      "uninstallContent": "After uninstalling, the screenshot shortcuts stop working. Screenshots already saved to history and their recognized text are kept."
-    },
-    "settings": "Settings",
-    "stateDisabled": "Disabled",
-    "stateEnabled": "Enabled",
-    "translate": {
-      "ai": {
-        "apiKey": "API key",
-        "baseUrl": "Endpoint address",
-        "baseUrlDescription": "The address of an OpenAI-compatible endpoint, without /chat/completions.",
-        "model": "Model",
-        "modelDescription": "Fast models such as flash or lite variants work best. Reasoning models are slower.",
-        "preset": "Preset",
-        "presetDescription": "A preset fills in the endpoint and model. Re-enter the key when switching between Hunyuan and other services.",
-        "presets": {
-          "bailian": "Alibaba Cloud Bailian",
-          "custom": "Custom",
-          "deepseek": "DeepSeek",
-          "hyLite": "Tencent Hy-MT Lite",
-          "hyPlus": "Tencent Hy-MT Plus",
-          "hyPro": "Tencent Hy-MT Pro",
-          "ollama": "Ollama (this computer)",
-          "siliconflow": "SiliconFlow",
-          "zhipu": "Zhipu"
-        },
-        "prompt": "Prompt",
-        "promptDescription": "Leave empty for the built-in prompt and streaming screenshots with Hy-MT presets. In custom prompts, {to} is replaced with the target language in English."
-      },
-      "auto": "Translate newly copied foreign text automatically",
-      "autoDescription": "Only text copied after you turn this on is translated. Text in your first language, or text whose language is unclear, is not translated and is not sent anywhere.",
-      "behaviorGroup": "Display & Auto-translation",
-      "clear": "Clear translations",
-      "clearConfirm": "Clear",
-      "clearContent": "This deletes all saved translations. The original text is not affected. To see a translation again you need to translate the item again.",
-      "clearDescription": "Delete all saved translations.",
-      "cleared": "Translations cleared",
-      "description": "Translate text items and show the original and the translation together in the list and the preview.",
-      "engine": "Translation engine",
-      "engineDescription": "Automatic tries Volcano, Tencent and Microsoft in order. Screenshot translation briefly skips services that time out or limit requests. Google usually needs a proxy in mainland China.",
-      "engines": {
-        "ai": "AI endpoint",
-        "free": "Free translation (automatic)",
-        "google": "Google Translate",
-        "microsoft": "Microsoft Translator",
-        "transmart": "Tencent TranSmart",
-        "volc": "Volcano Translate"
-      },
-      "feature": "Choose Translate in the context menu or press the shortcut. The translation appears under the original and can be copied or pasted on its own. You can also turn on automatic translation, which translates newly copied foreign text into your first language.",
-      "firstLanguage": "First language",
-      "firstLanguageDescription": "Other languages are translated into it. Text already in it is translated into the second language.",
-      "followInterface": "Match app language",
-      "how": "Translation runs in a separate background process that starts when there is work and exits after a minute of inactivity. Free translation uses the web endpoints of Google Translate, Microsoft Translator, Volcano Translate and Tencent TranSmart and needs no account. The AI endpoint works with OpenAI-compatible services, including Ollama on this computer.",
-      "installContent": "Translation sends the text to be translated to a third-party translation service. Free translation currently uses the web endpoints of Google Translate, Microsoft Translator, Volcano Translate and Tencent TranSmart. These are unofficial endpoints and may stop working at any time. The AI endpoint sends text to the address you enter. Items marked as sensitive are never sent. Install it?",
-      "installTitle": "Install translation",
-      "languageGroup": "Engine & Languages",
-      "name": "Translation",
-      "privacy": "The text to be translated is sent to the translation service you choose. Items marked as sensitive, and links, email addresses, colors and paths, are never sent. The AI endpoint address and key are stored only on this computer and are not included in backups.",
-      "secondLanguage": "Second language",
-      "showOnCards": "Show translations on cards",
-      "showOnCardsDescription": "When off, translations appear only in the preview.",
-      "uninstallContent": "After uninstalling, nothing is translated. Existing translations are kept but hidden. The AI endpoint address and key are deleted."
-    },
-    "unavailable": "Temporarily unavailable. Please try again later.",
-    "uninstall": "Uninstall",
-    "uninstallTitle": "Uninstall extension",
-    "update": "Update",
-    "wetype": {
-      "codePlaceholder": "6-digit code",
-      "coexist": "WeType is running on this computer: it handles clipboard exchange, and KwikPaste only records what your phone sends into history.",
-      "description": "Exchange copied text and images with WeType (微信输入法) on your phone.",
-      "deviceSeparator": ", ",
-      "devices": "Devices in the group",
-      "errors": {
-        "busy": "The previous operation hasn't finished yet. Try again in a moment.",
-        "code": "The pairing code is wrong or has expired. Get a new one on your phone.",
-        "network": "Can't reach the WeType server. Retrying automatically.",
-        "rejected": "The latest item copied in the group can't be received (the image is over 16 MB, or its type isn't supported). Copying something else fixes this.",
-        "restarting": "The sync process is restarting. Try again in a moment.",
-        "service": "The WeType server rejected the request; WeType may have changed its protocol ({{detail}}).",
-        "timeout": "Pairing timed out. Get a new pairing code on your phone and try again."
-      },
-      "feature": "Text and images you copy here appear in WeType's clipboard on your phone, and what you copy on the phone comes into KwikPaste, usually within seconds. Your phone needs WeType with this computer linked under 跨设备粘贴传送 (cross-device paste).",
-      "how": "Built on an analysis of WeType's cross-device clipboard protocol (the open-source wx-ime-sdk) and runs in a separate background process. It is not an interface provided by Tencent: it may stop working after a WeType update, and Tencent may restrict it.",
-      "installContent": "This is an unofficial feature based on an analysis of WeType's protocol, not an interface provided by Tencent. It may stop working after a WeType update, Tencent may restrict it, and synced content passes through Tencent's servers. Install it?",
-      "installTitle": "Install WeType sync",
-      "name": "WeType sync",
-      "notPaired": "Not paired",
-      "notPairedDescription": "In WeType on your phone, open 跨设备粘贴传送 (cross-device paste), link a device, and enter the 6-digit code shown.",
-      "pair": "Pair",
-      "paired": "Paired",
-      "pairedDescription": "This computer appears as “{{name}}” on your phone.",
-      "pairedToast": "Paired. Copied items now sync automatically.",
-      "pairingGroup": "Device Pairing",
-      "pairTitle": "Pair with WeType",
-      "privacy": "Synced content passes through Tencent's servers, just like WeType's own cross-device paste. Sensitive content such as keys and tokens is also sent by default; you can turn that off in the settings. Files are never sent.",
-      "sendImage": "Send images copied here",
-      "sendSensitive": "Send sensitive content such as keys",
-      "sendSensitiveDescription": "When off, content recognized as a key or token, or marked sensitive by a rule, isn't sent to your phone.",
-      "sendText": "Send text copied here",
-      "starting": "Starting…",
-      "uninstallContent": "Uninstalling removes this computer's pairing identity. Remove this computer from the device list in WeType on your phone.",
-      "unpair": "Unpair",
-      "unpairContent": "This only removes this computer's pairing identity. Remove “{{name}}” from the device list in WeType on your phone.",
-      "unpairTitle": "Unpair",
-      "writeClipboard": "Write received items to the clipboard"
-    }
+    "mode": "Match mode",
+    "priority": "Priority",
+    "enabled": "Enabled",
+    "min": "Min length",
+    "max": "Max length",
+    "commands": "Command names (space-separated)",
+    "description": "Description",
+    "digit": "Digit required",
+    "letter": "Letter required",
+    "dash": "Hyphen required",
+    "reset": "Reset",
+    "builtin": "Built-in",
+    "custom": "Custom",
+    "run": "Test",
+    "valid": "Valid",
+    "hit": "Matched",
+    "miss": "No match",
+    "winner": "Decision rule",
+    "default": "Default policy",
+    "order": "Lower numbers win. The first match decides inclusion. Plain text is last. Sensitive protection and snippets apply independently."
   },
   "feedback": {
     "attachments": "Included",
@@ -329,125 +212,6 @@
     "sentContent": "Feedback ID: {{code}}. Mention this ID when you contact the developer.",
     "sentTitle": "Received. Thanks for the Feedback",
     "title": "Report a Problem"
-  },
-  "imageText": {
-    "checking": "Checking text recognition on this system…",
-    "deleted": "Image text deleted",
-    "deleteFailed": "Delete image text",
-    "done": {
-      "title": "All {{count}} images recognized"
-    },
-    "empty": {
-      "description": "Images you copy are recognized automatically.",
-      "title": "No images yet"
-    },
-    "failed": "{{count}} couldn't be read",
-    "language": "Language: {{languages}}",
-    "languageSeparator": ", ",
-    "languages": {
-      "en": "English",
-      "ja": "Japanese",
-      "ko": "Korean",
-      "zh-Hans": "Chinese (Simplified)",
-      "zh-Hant": "Chinese (Traditional)"
-    },
-    "missingLanguage": {
-      "action": "Open language settings",
-      "description": "In Windows Settings › Time & language › Language & region, add Optical character recognition for Chinese or English.",
-      "title": "No text recognition language installed"
-    },
-    "queued": {
-      "title": "{{count}} images waiting"
-    },
-    "recognizeAll": {
-      "action": "Recognize all again",
-      "content": "Recognize all {{count}} images again with the current engine. Until that finishes, their text can't be found by search.",
-      "ok": "Recognize again",
-      "title": "Recognize all again"
-    },
-    "running": {
-      "description": "Recognition runs in a separate background process that exits when it's done, so it doesn't add to memory use.",
-      "title": "Recognizing {{done}} of {{total}} images"
-    },
-    "saved": {
-      "action": "Delete",
-      "description": "Text from {{count}} images is still on this device and is used again when you turn this back on.",
-      "title": "Saved image text"
-    },
-    "unsupported": {
-      "descriptionMac": "Requires macOS 10.15 or later.",
-      "descriptionWindows": "Requires Windows 10 or later.",
-      "title": "This system can't recognize text in images"
-    },
-    "withText": "{{count}} with text"
-  },
-  "lanSync": {
-    "add": "Add device",
-    "collapse": "Hide nearby devices",
-    "connect": {
-      "addressPlaceholder": "e.g. [fe80::1%12]:41573",
-      "hint": "Enter the paired device’s current address. No pairing code is needed.",
-      "manual": "Connect by address",
-      "ok": "Connect",
-      "success": "Connected to {{name}}",
-      "title": "Connect Paired Device"
-    },
-    "devices": {
-      "empty": "No paired devices yet",
-      "emptyHint": "Enable LAN sync on the other device, then select Add device above.",
-      "lastSeen": "Last online {{time}}",
-      "manage": "Manage {{name}}",
-      "offline": "Offline",
-      "online": "Online",
-      "remove": "Unpair",
-      "removeConfirmContent": "The two devices stop syncing. Records already received are kept.",
-      "removeConfirmTitle": "Unpair from {{name}}?",
-      "removed": "Device unpaired",
-      "title": "Paired Devices",
-      "titleCount": "Paired Devices · {{count}}"
-    },
-    "firewallHint": "If other devices still can't find this computer, check whether Windows Firewall allows KwikPaste on this network.",
-    "limit": "{{size}} MB per image",
-    "nearby": {
-      "empty": "No devices found yet. Check that both devices are on the same network with LAN sync on.",
-      "hint": "Can't find a new device?",
-      "incompatible": "Incompatible version",
-      "manual": "Pair by address",
-      "pair": "Pair",
-      "title": "Nearby Devices"
-    },
-    "off": "Off · Turn on to pair devices on the same network",
-    "pairedByOther": "{{name}} paired with this device",
-    "pairingCode": {
-      "exhausted": "This code has expired. Refresh it",
-      "hide": "Hide my pairing code",
-      "hint_one": "Select Add device on the other device, choose {{name}} and enter this code. {{count}} attempt left.",
-      "hint_other": "Select Add device on the other device, choose {{name}} and enter this code. {{count}} attempts left.",
-      "refresh": "Refresh pairing code",
-      "show": "Show my pairing code",
-      "title": "Pairing Code"
-    },
-    "pairModal": {
-      "address": "Address",
-      "addressPlaceholder": "e.g. 192.168.1.8:41573",
-      "addressRequired": "Enter the address of the other device.",
-      "code": "6-digit code from the other device",
-      "codeHint": "On the other device, open LAN Sync and select Show my pairing code.",
-      "manualTitle": "Pair a new device by address",
-      "ok": "Pair",
-      "title": "Pair with {{name}}"
-    },
-    "ready_one": "On · {{count}} device online",
-    "ready_other": "On · {{count}} devices online",
-    "rename": "Rename this device",
-    "startFailed": "LAN sync couldn't start",
-    "starting": "Starting LAN sync",
-    "thisDevice": {
-      "addresses": "Local addresses",
-      "addressHint": "Enter a reachable address below on the other device to pair or connect manually.",
-      "noAddress": "No network connection",
-      "title": "This Device"
-    }
   },
   "livePreview": {
     "collapse": "Shrink preview",
@@ -511,64 +275,6 @@
       "window": "Default scope on open"
     },
     "rules": "{{count}} rules"
-  },
-  "ocrEngine": {
-    "chooseModel": "Choose model",
-    "collapse": "Collapse",
-    "columns": {
-      "errors": "Errors",
-      "memory": "Peak RAM",
-      "speed": "Per image"
-    },
-    "compare": "Compare performance",
-    "current": "In use",
-    "description": "Switching affects only new clipboard images. Downloaded models work offline. Screenshots can use a different model.",
-    "download": "Download & use",
-    "footnote": "Based on 41 test images on a Ryzen 7 9850X3D. Results may vary.",
-    "forHistory": "Selected for history",
-    "forScreenshot": "Selected for screenshots",
-    "medium": {
-      "errors": "0.3%",
-      "memory": "710 MB",
-      "name": "PP-OCRv6 Medium",
-      "speed": "1.3 s",
-      "summary": "Slower, but better for blurry text and complex documents"
-    },
-    "notDownloaded": "Not downloaded",
-    "notSelected": "Not selected",
-    "recommended": "Recommended",
-    "retryDownload": "Retry download",
-    "screenshotDescription": "Used to recognize and translate text in screenshots. Reuse a clipboard model or choose a different one.",
-    "screenshotTitle": "Screenshot recognition model",
-    "small": {
-      "errors": "0.5%",
-      "memory": "320 MB",
-      "name": "PP-OCRv6 Small",
-      "speed": "0.4 s",
-      "summary": "More accurate on small text, code and URLs"
-    },
-    "switchModel": "Switch model",
-    "system": {
-      "errors": "22%",
-      "memory": "~20 MB",
-      "name": "System",
-      "speed": "0.02 s",
-      "summary": "Built into Windows, no download; often misreads small text and code",
-      "summaryMac": "Built into macOS, no download"
-    },
-    "tiny": {
-      "errors": "1%",
-      "memory": "210 MB",
-      "name": "PP-OCRv6 Tiny",
-      "speed": "0.2 s",
-      "summary": "Good for most screenshots"
-    },
-    "title": "Recognition engine",
-    "unavailable": "Not available yet",
-    "uninstallHistory": "Clipboard history will switch to system recognition.",
-    "uninstallScreenshot": "Choose another model to recognize or translate screenshots.",
-    "uninstallScreenshotSystem": "Screenshots will switch to system recognition.",
-    "useModel": "Use"
   },
   "overview": {
     "categories": {
@@ -722,131 +428,6 @@
     "title": "Export to files",
     "ungrouped": "Include ungrouped records"
   },
-  "remoteSync": {
-    "deviceNameDescription": "LAN and remote sync share this name. Leave it blank to use your computer’s name.",
-    "devices": {
-      "add": "Add Device",
-      "addDisconnected": "Connect to the server to add a device.",
-      "addOffline": "Turn off offline mode to add a device.",
-      "addPaused": "Turn on remote sync to add a device.",
-      "alone": "No other devices yet. Click Add Device to get a pairing code.",
-      "editName": "Rename this device",
-      "full": "All {{max}} slots are taken. Pair a listed device again or remove one to add a new device.",
-      "more": "Manage {{name}}",
-      "pairAgain": "Pair Again",
-      "remove": "Remove",
-      "removeConfirmContent": "It stops sending and receiving synced items. Records already received are kept.",
-      "removeConfirmTitle": "Remove {{name}} from the group?",
-      "removed": "Device removed",
-      "self": "This device",
-      "single": "The server allows only one device. Raise the device limit to add another.",
-      "title": "Group Devices",
-      "titleCount": "Group Devices · {{count}} / {{max}}",
-      "unavailable": "Connect to the server to see which devices are online.",
-      "unknown": "Status unknown"
-    },
-    "history": {
-      "confirm": "Sync full history?",
-      "enable": "Enable",
-      "expand": "Expand Scope",
-      "expandConfirm": "Include other items in history sync?",
-      "filteredConfirm": "Sync favorites and grouped items from history?",
-      "filteredImpact": "This device will upload only favorites and grouped items from its history. Pins, notes and deletions for those items will also sync.",
-      "filteredTitle": "Sync History Within This Scope",
-      "impact": "This device will upload all history of the selected types, including items that are neither favorites nor in a group. Favorites, pins, notes and deletions will also sync."
-    },
-    "historyUploading": "Uploading history {{done}} / {{total}}",
-    "join": {
-      "description": "Click Add Device or Pair Again on a device in the group. Enter its 8-digit code and keep that device online.",
-      "invalid": "Enter all 8 digits of the pairing code.",
-      "joined": "Joined the sync group",
-      "placeholder": "8-digit code",
-      "title": "Pairing Code"
-    },
-    "official": {
-      "imageNote": "Compressed images go only to online devices and are never stored.",
-      "textNote": "Text is kept for {{hours}} hours so offline devices can catch up."
-    },
-    "pairing": {
-      "cancel": "Invalidate Code",
-      "expired": "The pairing code expired. Add the device again when you are ready.",
-      "instructions": "On the other device, open Preferences → Sync → Remote Sync, choose Join a Sync Group and enter this code.",
-      "joined": "{{name}} joined the sync group",
-      "paired": "Device paired",
-      "remaining": "Expires in {{time}}",
-      "replaced": "Another device generated a new code. This code is no longer valid.",
-      "validity": "Stay online. Leaving Remote Sync invalidates this code.",
-      "validitySelfHost": "The other device must choose Self-Hosted Server and enter the same server address and token. Stay online. Leaving Remote Sync invalidates this code."
-    },
-    "revokedNotice": "Another device removed this one from the sync group, so remote sync has stopped. To sync again, rejoin under Preferences → Sync → Remote Sync.",
-    "selfHost": {
-      "check": "Test Connection",
-      "checked": "Connected",
-      "guide": "Deploy the Server",
-      "guideOpen": "Setup Guide",
-      "hint": "Run the service on your server or NAS. Its policy determines what you can sync.",
-      "token": "Server Token",
-      "tokenDescription": "Printed in the server's startup log and saved as server-token in its data folder.",
-      "tokenPlaceholder": "Created on the server's first start",
-      "url": "Server Address",
-      "urlPlaceholder": "https://sync.example.com",
-      "urlRequired": "Enter the server address"
-    },
-    "server": {
-      "encrypted": "End-to-end encrypted",
-      "leave": "Leave Sync Group",
-      "leaveConfirmContent": "This device stops syncing but keeps records it has received. If it is the last device, the server deletes the group and all its data.",
-      "leaveConfirmTitle": "Leave the sync group?",
-      "left": "Left the sync group",
-      "leftLocally": "Left on this device, but the server could not be reached. Other devices still list this one, so remove it there.",
-      "official": "Official Server",
-      "same": "Choose the same server as the inviting device.",
-      "selfHost": "Self-Hosted Server",
-      "title": "Server"
-    },
-    "setup": {
-      "action": "Connect to a sync group",
-      "create": "Create and Enable Sync",
-      "createDescription": "Start here on your first computer, then invite other devices.",
-      "created": "Sync group created",
-      "createTitle": "Create a Sync Group",
-      "filtered": "Favorites or groups only",
-      "history": "History",
-      "image": "Images",
-      "join": "Join and Enable Sync",
-      "joinDescription": "Already syncing on another device? Use its 8-digit code.",
-      "joinTitle": "Join a Sync Group",
-      "none": "None",
-      "noUpload": "Existing history stays local.",
-      "settings": "Settings",
-      "settingsJoin": "Joining applies the group’s preferences to this device.",
-      "settingsOff": "This device’s preferences stay local.",
-      "settingsOn": "Devices in the group will share preferences.",
-      "text": "Text",
-      "upload": "Existing history of the selected types will be uploaded.",
-      "uploadFiltered": "Only favorites and grouped items from history will be uploaded."
-    },
-    "starting": "Starting remote sync",
-    "status": {
-      "connected": "Connected",
-      "connectedAt": "Connected · last synced {{time}}",
-      "connecting": "Connecting to the server",
-      "imageQuota": "Image uploads paused until {{time}}. Text sync is unaffected.",
-      "offline": "Can't reach the server: {{reason}}",
-      "offlineMode": "Offline mode is on. Turn it off in General → More options to use remote sync.",
-      "paused": "Paused · still in group",
-      "rateLimited": "Too many requests. Retrying at {{time}}",
-      "revoked": "This device is no longer in the group",
-      "revokedHint": "This device was removed from the sync group. To keep syncing, join again with a pairing code from another device, or create a new group.",
-      "serverToken": "The server token is incorrect",
-      "serverTokenHint": "If the server token changed, leave the group, then create or join one again with the new token."
-    },
-    "views": {
-      "hint": "LAN and remote sync can run together",
-      "lan": "LAN Sync",
-      "remote": "Remote Sync"
-    }
-  },
   "retentionConfirm": {
     "content": "This policy will permanently delete {{count}} records. Save it?",
     "title": "Change retention policy"
@@ -976,32 +557,20 @@
       "diagnostics": {
         "title": "Diagnostics & Recovery"
       },
-      "extensions": {
-        "title": "Extensions"
-      },
       "format": {
         "title": "Default Format"
       },
       "globalShortcuts": {
         "title": "Global"
       },
-      "imageText": {
-        "title": "Text in Images"
-      },
-      "lanContent": {
-        "title": "What to Sync"
-      },
-      "lanDevices": {
-        "title": "Devices"
-      },
-      "lanSync": {
-        "title": "LAN Sync"
-      },
       "layout": {
         "title": "Layout"
       },
       "localData": {
         "title": "Data Management"
+      },
+      "captureRules": {
+        "title": "Text Matching Rules"
       },
       "organizeRules": {
         "title": "Organization Rules"
@@ -1042,19 +611,12 @@
       "startup": {
         "title": "Startup, Icons & Language"
       },
-      "updates": {
-        "title": "Updates"
-      },
       "window": {
         "title": "Window Behavior"
       }
     },
     "settings": {
       "about": {
-        "checkUpdates": {
-          "controlLabel": "Check",
-          "title": "Current Version"
-        },
         "github": {
           "controlLabel": "Open",
           "title": "Source Code"
@@ -1279,7 +841,7 @@
           }
         },
         "offlineMode": {
-          "description": "Never connect to the internet: no update checks, announcements or extension catalog, and remote sync, translation and WeType sync pause. LAN sync keeps working.",
+          "description": "Disable online announcements and feedback.",
           "title": "Offline Mode"
         },
         "reopenOnboarding": {
@@ -1354,7 +916,7 @@
         }
       },
       "customRules": {
-        "description": "Match copied text with a regex to show it as a quick snippet, mark it sensitive, or skip recording it. Sensitive and Don't record apply to new copies only.",
+        "description": "Include, exclude or mark newly copied text as sensitive, or extract snippets. Existing history is not deleted.",
         "title": "Text Matching Rules"
       },
       "diagnostics": {
@@ -1377,20 +939,6 @@
           "deleteData": "Also delete history and settings. This can't be undone.",
           "description": "Move KwikPaste to the Trash. You can also delete the history and settings on this Mac.",
           "title": "Uninstall KwikPaste"
-        }
-      },
-      "extensions": {
-        "manager": {
-          "title": "Extensions"
-        },
-        "screenshot": {
-          "toolbarLayout": {
-            "options": {
-              "capsule": "Compact pill",
-              "grouped": "Grouped",
-              "stacked": "Two rows"
-            }
-          }
         }
       },
       "history": {
@@ -1450,15 +998,6 @@
             "remind": "Remind only"
           },
           "title": "When Over Limit"
-        }
-      },
-      "ocr": {
-        "enabled": {
-          "description": "Find images by the text inside them and copy that text. Recognition runs on this device and nothing is uploaded.",
-          "title": "Recognize Text in Images"
-        },
-        "status": {
-          "title": "Recognition Status"
         }
       },
       "organizing": {
@@ -1605,7 +1144,7 @@
           "title": "Redacted Display"
         },
         "skipMarked": {
-          "description": "Password managers, private browser windows and some other apps mark what they copy as not to be recorded. It stays out of history and sync.",
+          "description": "Skip clipboard content marked private by password managers and other apps.",
           "title": "Skip Confidential Content"
         }
       },
@@ -1691,18 +1230,6 @@
           "description": "Use shortcuts to put the previous or next item on the clipboard without opening the window, then paste as usual. The selection shows briefly on screen.",
           "title": "Quick Switch"
         },
-        "screenshot": {
-          "description": "Select an area of the screen to annotate, copy, save or pin it.",
-          "title": "Screenshot"
-        },
-        "screenshotOcr": {
-          "description": "Select an area of the screen and recognize its text.",
-          "title": "Screenshot Text"
-        },
-        "screenshotTranslate": {
-          "description": "Select an area of the screen and translate its text in place.",
-          "title": "Screenshot Translate"
-        },
         "switchHintPosition": {
           "description": "The hint appears on the screen with the mouse pointer.",
           "options": {
@@ -1749,78 +1276,6 @@
           "count_other": "{{count}} apps",
           "description": "Content copied from these apps will not be saved to history.",
           "title": "Ignored Apps"
-        }
-      },
-      "sync": {
-        "lan": {
-          "deviceName": {
-            "description": "Other devices see this name. Leave it blank to use your computer’s name.",
-            "placeholder": "Computer name",
-            "title": "Device Name"
-          },
-          "devices": {
-            "title": "Paired Devices"
-          },
-          "enabled": {
-            "description": "Text and images you copy reach your paired devices on the same network right away.",
-            "title": "LAN Sync"
-          },
-          "image": {
-            "title": "Sync Images"
-          },
-          "maxImageMb": {
-            "description": "Larger images are neither sent nor received.",
-            "title": "Image Size Limit"
-          },
-          "onlyFavoritesOrGrouped": {
-            "description": "Only limits what this device sends over LAN. Other devices keep favorites and place grouped items in a matching group, creating it if needed.",
-            "title": "Sync Only Favorites or Grouped Items"
-          },
-          "text": {
-            "title": "Sync Text"
-          },
-          "writeClipboard": {
-            "description": "When off, received items only go to history.",
-            "title": "Copy Received Items to Clipboard"
-          }
-        },
-        "remote": {
-          "enabled": {
-            "title": "Remote Sync"
-          },
-          "fullHistory": {
-            "description": "Includes favorites, pins, notes and deletions. Turning it on first uploads this device's whole history.",
-            "title": "Sync Full History"
-          },
-          "image": {
-            "title": "Sync Images"
-          },
-          "imageQuality": {
-            "description": "Original is sharpest; Saver uses the least space and traffic.",
-            "options": {
-              "high": "High",
-              "original": "Original",
-              "saver": "Saver"
-            },
-            "title": "Image Quality"
-          },
-          "maxImageMb": {
-            "title": "Image Size Limit"
-          },
-          "onlyFavoritesOrGrouped": {
-            "description": "Only limits what this device sends via remote sync. Other devices keep favorites and place grouped items in a matching group, creating it if needed.",
-            "title": "Sync Only Favorites or Grouped Items"
-          },
-          "settings": {
-            "description": "Devices in the group share one set of preferences. Shortcuts sync only between devices on the same OS.",
-            "title": "Sync Settings"
-          },
-          "text": {
-            "title": "Sync Text"
-          },
-          "writeClipboard": {
-            "title": "Copy Received Items to Clipboard"
-          }
         }
       },
       "window": {
@@ -1882,13 +1337,10 @@
         "title": "Look & Layout"
       },
       "capture": {
-        "title": "Capture & Privacy"
+        "title": "Capture & Cleanup"
       },
       "data": {
         "title": "History & Storage"
-      },
-      "extensions": {
-        "title": "Extensions"
       },
       "general": {
         "title": "General"
@@ -1902,9 +1354,6 @@
       "shortcuts": {
         "title": "Shortcuts"
       },
-      "sync": {
-        "title": "Sync"
-      },
       "window": {
         "title": "Window & Preview"
       }
@@ -1914,7 +1363,6 @@
     "count": "Results ({{count}})",
     "empty": "No matching settings",
     "group": "{{tab}} · {{section}}",
-    "lanRequired": "Enable LAN sync first",
     "noGap": "Use Cards with Custom density",
     "openTab": "Open {{tab}}",
     "parent": "Set up {{setting}} first",
@@ -1986,9 +1434,7 @@
   "sidebar": {
     "clipboard": "Clipboard",
     "collapse": "Collapse Sidebar",
-    "collapseExtensions": "Collapse Extensions",
     "expand": "Expand Sidebar",
-    "expandExtensions": "Expand Extensions",
     "services": "Data & Services"
   },
   "status": {

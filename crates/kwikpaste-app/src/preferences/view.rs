@@ -16,7 +16,6 @@ use kwikpaste_core::{
         CaptureKind, Content, CopySoundTone, GroupBarEntry, ItemAction, RetentionRule,
         RetentionUnit, SettingsDelta,
     },
-    sync::LanSyncState,
 };
 use kwikpaste_ui::{
     Button, Checkbox, ConfirmSpec, DialogSpec, Icon, IconName, Input, KpStyled as _, NumberInput,
@@ -60,29 +59,18 @@ mod auto_group;
 pub(crate) mod choices;
 mod cleanup;
 mod custom_rules;
-mod extensions;
 mod feedback;
 mod font_family;
-mod image_text;
-mod lan_sync;
 mod navigation;
-mod ocr_engine;
 mod overview;
-mod remote_sync;
-mod screenshot;
 mod search;
 mod settings_page;
 mod shortcut_page;
-mod sync_ui;
-mod translate;
-mod wetype;
 
 const WINDOW_MIN_SIZE: gpui::Size<gpui::Pixels> = size(px(640.), px(480.));
 /// 侧栏展开、收起时的宽度（rem）。
 const SIDEBAR_WIDTH: f32 = 11.875;
 const SIDEBAR_COLLAPSED_WIDTH: f32 = 4.;
-/// 侧栏二级项比一级项多缩进的量（间距单位）。
-const NESTED_NAV_INDENT: f32 = 3.5;
 
 struct PreferencesWindow {
     handle: AnyWindowHandle,
@@ -117,8 +105,6 @@ fn initial_tab() -> TabId {
             Some("organize") => TabId::Organize,
             Some("window") => TabId::Window,
             Some("paste") => TabId::Paste,
-            Some("sync") => TabId::Sync,
-            Some("extensions") => TabId::Extensions,
             Some("data" | "overview") => TabId::Data,
             Some("about") => TabId::About,
             _ => TabId::General,
@@ -131,17 +117,11 @@ fn initial_tab() -> TabId {
 static STORAGE_WARNING_SHOWN: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn open(cx: &mut App) -> anyhow::Result<()> {
-    if let Some((handle, view)) = cx
+    if let Some(handle) = cx
         .try_global::<PreferencesWindow>()
-        .map(|window| (window.handle, window.view.clone()))
+        .map(|window| window.handle)
     {
         let _ = handle.update(cx, |_, window, cx| {
-            let _ = view.update(cx, |this, cx| {
-                if this.tab == TabId::Extensions {
-                    this.refresh_extensions(window, cx);
-                    this.refresh_image_text(cx);
-                }
-            });
             recall_window(window, cx);
         });
         return Ok(());
@@ -157,10 +137,6 @@ pub(super) fn open(cx: &mut App) -> anyhow::Result<()> {
         let view = cx.new(|cx| Preferences::new(window, cx));
         view.update(cx, |this, cx| {
             this.refresh_storage_overview(cx);
-            this.refresh_image_text(cx);
-            if this.tab == TabId::Extensions {
-                this.refresh_extensions(window, cx);
-            }
         });
         if view
             .read(cx)
@@ -344,27 +320,6 @@ struct Preferences {
     storage_load: Option<gpui::Task<()>>,
     storage_location: Option<StorageLocation>,
     storage_migrating: bool,
-    lan_state: Option<LanSyncState>,
-    lan_ui: lan_sync::LanUi,
-    /// 同一窗口内仅保留一次目录拉取，列表和重试按钮共用加载状态。
-    extensions_refreshing: bool,
-    /// 展开的扩展说明、模型列表或性能对比及其待定位标记。只在用户刚展开的一帧滚入视野。
-    extensions_expanded: std::collections::HashMap<String, Rc<Cell<bool>>>,
-    /// 侧栏二级菜单打开的扩展页（扩展 id）；只在扩展分类下有值。
-    extension_page: Option<String>,
-    /// 侧栏「扩展」下的二级菜单是否展开：默认收起，进入扩展分类时展开，箭头随时切换。
-    extension_nav_open: bool,
-    /// 图片文字识别的计数（采集页状态行），打开窗口和收到 `OcrChanged` 时刷新。
-    ocr_status: Option<kwikpaste_core::OcrStatus>,
-    ocr_refresh: u64,
-    /// 系统的识别能力；只在开着识别时探测。
-    ocr_support: Option<kwikpaste_core::OcrSupport>,
-    lan_name: TextInput,
-    /// 扩展页里翻译设置的控件。
-    translate: translate::TranslateControls,
-    lan_max_image: NumberInputState,
-    /// 同步页顶部的切换和远程同步的控件。
-    remote: remote_sync::RemoteControls,
     icons: gpui::Entity<KpImageCache>,
     /// 全部分组：启动分组下拉与自动归组规则共用，分组变化时刷新。
     groups: Vec<kwikpaste_core::db::models::ClipboardGroup>,
@@ -372,8 +327,6 @@ struct Preferences {
     fonts: Vec<font_family::Family>,
     /// 自动归组规则行显示应用名用；有规则时打开窗口取一次，编辑规则时更新。
     auto_group_apps: Vec<kwikpaste_core::ops::ClipboardAppView>,
-    /// 「检查更新」的结果，显示在当前版本那一行，窗口关掉就忘。
-    update_check: Option<crate::platform::updater::ManualCheck>,
 }
 
 impl Preferences {
@@ -445,13 +398,6 @@ impl Preferences {
             use kwikpaste_ui::TextInputEvent;
             match event {
                 TextInputEvent::Change(value) => {
-                    if this.tab == TabId::Sync
-                        && this.search_query.trim().is_empty()
-                        && !value.trim().is_empty()
-                    {
-                        this.lan_ui.clear();
-                        this.abandon_remote_code(cx);
-                    }
                     this.search_query = value;
                     this.search_selected = 0;
                     this.search_scroll.set_offset(gpui::point(px(0.), px(0.)));
@@ -488,28 +434,6 @@ impl Preferences {
             if let Some(value) = value {
                 this.update("appearance.language", json!(value.as_ref()), cx);
             }
-        });
-        let lan_name = TextInput::new(
-            i18n::t("preferences:schema.settings.sync.lan.deviceName.placeholder"),
-            window,
-            cx,
-        );
-        lan_name.set_value(settings.sync.lan.device_name.clone(), window, cx);
-        // 设备名改名会通知局域网对端，所以和数字框一样只在失焦或回车时保存。
-        let lan_name_sub = lan_name.on_commit(window, cx, |this, value, _, cx| {
-            if value.as_ref() != this.settings.sync.lan.device_name {
-                this.update("sync.lan.deviceName", json!(value.to_string()), cx);
-            }
-        });
-        let lan_max_image = NumberInputState::new(
-            u64::from(settings.sync.lan.max_image_mb),
-            kwikpaste_core::settings::LAN_SYNC_MAX_IMAGE_MB_MIN.into(),
-            kwikpaste_core::settings::LAN_SYNC_MAX_IMAGE_MB_MAX.into(),
-            window,
-            cx,
-        );
-        let lan_max_image_sub = lan_max_image.on_commit(window, cx, |this, value, _, cx| {
-            this.update("sync.lan.maxImageMb", json!(value), cx);
         });
         let portable = core_host::core(cx).is_some_and(|core| core.paths().is_portable());
         let storage_location = core_host::core(cx).and_then(|core| core.storage_location().ok());
@@ -708,33 +632,21 @@ impl Preferences {
             cx.spawn_in(window, async move |this, cx| {
                 let _ = this.update_in(cx, |this, window, cx| match demo.as_str() {
                     "rule" => this.add_retention_rule(window, cx),
+                    "text-rule" | "text-rules" => {
+                        this.navigate_to(TabId::Capture, None, window, cx);
+                        this.open_settings_detail("customRules", window, cx);
+                        if demo == "text-rule" {
+                            this.open_custom_rule(None, None, window, cx);
+                        }
+                    }
                     "export" => this.open_export(ExportKind::Backup, window, cx),
                     "export-readable" => this.open_export(ExportKind::Readable, window, cx),
                     "apps" => this.open_source_apps(window, cx),
-                    #[cfg(all(debug_assertions, target_os = "windows"))]
-                    "translation-models"
-                        if crate::selftest::preferences_requested()
-                            && crate::selftest::capture_mode() =>
-                    {
-                        this.test_translation_models(window, cx);
-                    }
-                    #[cfg(all(debug_assertions, target_os = "windows"))]
-                    "screenshot-models"
-                        if crate::selftest::preferences_requested()
-                            && crate::selftest::capture_mode() =>
-                    {
-                        this.test_screenshot_models(window, cx);
-                    }
                     other => log::warn!("unknown preferences demo {other}"),
                 });
             })
             .detach();
         }
-        let lan_state = core_host::core(cx).map(|core| core.lan_sync_state());
-        let (translate, translate_subscriptions) =
-            translate::TranslateControls::new(&settings, window, cx);
-        let (remote, remote_subscriptions) =
-            remote_sync::RemoteControls::new(&settings, window, cx);
         let subscriptions: Vec<Subscription> = core_events(cx)
             .map(|events| {
                 cx.subscribe_in(&events, window, |this, _, event: &CoreEvent, window, cx| {
@@ -746,43 +658,6 @@ impl Preferences {
                         CoreEvent::GroupsUpdated | CoreEvent::ClipboardReloaded
                     ) {
                         this.refresh_startup_groups(window, cx);
-                    }
-                    if matches!(
-                        event,
-                        CoreEvent::LanSyncChanged | CoreEvent::LanDevicePaired { .. }
-                    ) && let Some(core) = core_host::core(cx)
-                    {
-                        let state = core.lan_sync_state();
-                        if matches!(event, CoreEvent::LanDevicePaired { .. }) {
-                            this.lan_ui.paired();
-                        }
-                        if !state.running && this.lan_state.as_ref().is_some_and(|old| old.running)
-                        {
-                            this.lan_ui.clear();
-                        }
-                        this.lan_state = Some(state);
-                        cx.notify();
-                    }
-                    if matches!(event, CoreEvent::RemoteSyncChanged) {
-                        this.refresh_remote_state(window, cx);
-                    }
-                    if let CoreEvent::RemotePairingEnded { device_id } = event {
-                        this.remote_pairing_ended(device_id.as_deref(), window, cx);
-                    }
-                    if matches!(event, CoreEvent::WeTypeChanged) && this.tab == TabId::Extensions {
-                        cx.notify();
-                    }
-                    // 扩展生命周期变化会使缓存的能力状态失效，并刷新识别状态。
-                    if matches!(event, CoreEvent::ExtensionsChanged) {
-                        this.ocr_support = None;
-                        this.ocr_refresh = this.ocr_refresh.wrapping_add(1);
-                        this.translate.reload_ai(window, cx);
-                        cx.notify();
-                    }
-                    if this.tab == TabId::Extensions
-                        && matches!(event, CoreEvent::OcrChanged | CoreEvent::ExtensionsChanged)
-                    {
-                        this.refresh_image_text(cx);
                     }
                     // 停在数据概览页时，新采集、清理和分组变化都实时反映到统计上。
                     if matches!(event, CoreEvent::ClipboardReloaded) {
@@ -811,25 +686,15 @@ impl Preferences {
             .chain([
                 search_subscription,
                 language_sub,
-                lan_name_sub,
-                lan_max_image_sub,
                 retention_value_sub,
                 retention_unit_sub,
                 material_subscription,
                 hotkey_status_subscription,
             ])
             .chain(setting_subscriptions)
-            .chain(translate_subscriptions)
-            .chain(remote_subscriptions)
             .collect();
         let mut subscriptions = subscriptions;
         subscriptions.push(cx.observe(&icons, |_, _, cx| cx.notify()));
-        if let Some(state) = cx
-            .try_global::<crate::platform::updater::ExtensionStateHost>()
-            .map(|host| host.0.clone())
-        {
-            subscriptions.push(cx.observe(&state, |_, _, cx| cx.notify()));
-        }
         // 窗口一打开就有焦点，Esc 不用先点一下界面就能关窗。
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -899,24 +764,10 @@ impl Preferences {
             storage_load: None,
             storage_location,
             storage_migrating: false,
-            lan_state,
-            lan_ui: lan_sync::LanUi::default(),
-            extensions_refreshing: false,
-            extensions_expanded: Default::default(),
-            extension_page: None,
-            extension_nav_open: tab == TabId::Extensions,
-            ocr_status: None,
-            ocr_refresh: 0,
-            ocr_support: None,
-            lan_name,
-            translate,
-            lan_max_image,
-            remote,
             icons,
             groups: Vec::new(),
             fonts: Vec::new(),
             auto_group_apps: Vec::new(),
-            update_check: None,
         };
         preferences.refresh_startup_groups(window, cx);
         preferences.refresh_auto_group_apps(window, cx);
@@ -998,13 +849,6 @@ impl Preferences {
         if let Some(state) = self.number_inputs.get("history.maxCount") {
             state.set_placeholder(i18n::t("preferences:controls.unlimited"), window, cx);
         }
-        self.lan_name.set_placeholder(
-            i18n::t("preferences:schema.settings.sync.lan.deviceName.placeholder"),
-            window,
-            cx,
-        );
-        self.translate.relabel(&self.settings, window, cx);
-        self.remote.relabel(window, cx);
     }
 
     /// 导入或其它入口更新设置后，同步快照及独立持有状态的控件；下拉、数字框和滑块只同步这次改到的。
@@ -1045,19 +889,6 @@ impl Preferences {
             self.language.set_value(&value, window, cx);
         }
         // 输入框里还没提交的内容只在这次改到它时才被覆盖。
-        if delta.touches("sync.lan.deviceName")
-            && self.lan_name.value(cx).as_ref() != self.settings.sync.lan.device_name
-        {
-            self.lan_name
-                .set_value(self.settings.sync.lan.device_name.clone(), window, cx);
-        }
-        if delta.touches("sync.lan.maxImageMb") {
-            self.lan_max_image.set_value(
-                u64::from(self.settings.sync.lan.max_image_mb),
-                window,
-                cx,
-            );
-        }
         self.sidebar_collapsed = self.settings.appearance.preferences_sidebar_collapsed;
         if delta.touches("clipboard.history.retention") {
             self.sync_retention(window, cx);
@@ -1068,10 +899,6 @@ impl Preferences {
             let seconds = self.settings.shortcuts.switch_hint_seconds;
             state.set_value(u64::from(seconds), window, cx);
         }
-        if delta.touches("extensions.translate") {
-            self.translate.sync(&self.settings, window, cx);
-        }
-        self.remote.sync(&self.settings, delta, window, cx);
         cx.notify();
     }
 
@@ -1133,15 +960,12 @@ impl Preferences {
         cx.notify();
     }
 
-    /// 关窗前提交正在编辑的数字框、设备名和翻译的 AI 接口：它们只在失焦或回车时保存，
+    /// 关窗前提交正在编辑的数字框：它们只在失焦或回车时保存，
     /// 移除窗口不会再发失焦。
     fn commit_focused_input(&self, window: &Window, cx: &mut App) {
-        for state in self.number_inputs.values().chain([&self.lan_max_image]) {
+        for state in self.number_inputs.values() {
             state.commit_if_focused(window, cx);
         }
-        self.lan_name.commit_if_focused(window, cx);
-        self.translate.commit_if_focused(window, cx);
-        self.remote.commit_if_focused(window, cx);
     }
 
     /// 结束正在进行的全局快捷键或窗口内按键录制。
@@ -1791,29 +1615,6 @@ impl Preferences {
             .detach();
     }
 
-    /// 检查更新：检查中、已是最新、检查失败都写在当前版本那一行，不弹窗；有新版本时由更新窗接手。
-    fn check_updates(&mut self, cx: &mut Context<Self>) {
-        use crate::platform::updater::{self, ManualCheck};
-
-        if self.update_check == Some(ManualCheck::Checking) {
-            return;
-        }
-        let Some(task) = updater::check_now(cx) else {
-            return;
-        };
-        self.update_check = Some(ManualCheck::Checking);
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            this.update(cx, |this, cx| {
-                this.update_check = Some(result);
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
     /// 操作按钮的文字取设置项的 `controlLabel`，没有时显示“打开”；危险操作用红色描边按钮。
     fn render_action(
         &self,
@@ -1844,11 +1645,8 @@ impl Preferences {
                 | "localData.clearHistory"
         );
         let label = self.changes.action_label(id, label);
-        let checking = id == "about.checkUpdates"
-            && self.update_check == Some(crate::platform::updater::ManualCheck::Checking);
         Button::new(format!("action-{id}"), label)
             .disabled(cleanup_action && self.changes.pending())
-            .loading(checking)
             .when(danger, |button| button.danger_outline())
             .on_click(move |_, window, cx| {
                 let Some(entity) = entity.upgrade() else {
@@ -1887,7 +1685,6 @@ impl Preferences {
                             log::warn!("could not reopen onboarding: {error:#}");
                         }
                     }
-                    "about.checkUpdates" => this.check_updates(cx),
                     "control.trayIconImage" => this.pick_tray_icon(window, cx),
                     "about.website" => cx.open_url(text::WEBSITE_URL),
                     "about.github" => cx.open_url(text::REPOSITORY_URL),
@@ -2448,25 +2245,6 @@ impl Preferences {
             .into_any_element()
     }
 
-    fn render_lan_switch(
-        &self,
-        path: &'static str,
-        checked: bool,
-        label: gpui::SharedString,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        let entity = cx.entity().downgrade();
-        Switch::new(path)
-            .accessibility_label(label)
-            .checked(checked)
-            .on_change(move |checked, _, cx| {
-                if let Some(entity) = entity.upgrade() {
-                    entity.update(cx, |this, cx| this.update(path, json!(checked), cx));
-                }
-            })
-            .into_any_element()
-    }
-
     /// 「导出」弹框：备份包和 Excel / Markdown 共用一个弹框，`kind` 决定先显示哪一种。
     fn open_export(&self, kind: ExportKind, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = core_host::core(cx).cloned() else {
@@ -2783,20 +2561,13 @@ impl Preferences {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let opening = self.tab != tab;
         if self.tab == TabId::Data {
             self.changes.data_offset = self.scroll.offset();
-        }
-        if opening && self.tab == TabId::Sync {
-            self.lan_ui.clear();
-            self.abandon_remote_code(cx);
         }
         self.commit_focused_input(window, cx);
         self.tab = tab;
         self.narrow_sidebar_open = false;
         self.reveal_sidebar_tab = true;
-        self.extension_page = None;
-        self.collapse_ocr_models();
         self.shortcut_detail = None;
         self.shortcut_conflict = None;
         self.stop_recording(cx);
@@ -2832,61 +2603,21 @@ impl Preferences {
                 }
                 if !matches!(
                     setting.control,
-                    Control::LanSync
-                        | Control::PanelShortcuts
+                    Control::PanelShortcuts
                         | Control::ShortcutEntry
                         | Control::AutoGroupRules
                         | Control::CustomRules
                         | Control::CaptureOrder
                         | Control::RetentionRules
-                ) && id != "ocr.status"
-                {
+                ) {
                     self.reveal_target(id, window, cx);
                 }
-            }
-            if id == "ocr.status" {
-                self.extension_page = Some("ocr".to_owned());
-                self.detail_scroll.set_offset(gpui::point(px(0.), px(0.)));
             }
         }
         if tab == TabId::Data {
             self.refresh_storage_overview(cx);
         }
-        if tab == TabId::Extensions {
-            self.extension_nav_open = true;
-        }
-        if tab == TabId::Extensions && opening {
-            self.refresh_extensions(window, cx);
-            self.refresh_image_text(cx);
-        }
         cx.notify();
-    }
-
-    /// 打开侧栏二级菜单里一个扩展自己的页面。
-    fn open_extension_page(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.tab != TabId::Extensions || !self.search_query.is_empty() {
-            self.navigate_to(TabId::Extensions, None, window, cx);
-        }
-        self.collapse_ocr_models();
-        self.detail_scroll.set_offset(gpui::point(px(0.), px(0.)));
-        self.extension_page = Some(id);
-        self.extension_nav_open = true;
-        self.reveal_sidebar_tab = true;
-        self.narrow_sidebar_open = false;
-        cx.notify();
-    }
-
-    /// 未安装的扩展不在设置页和搜索结果中占位。
-    fn setting_available(&self, setting: &Setting, cx: &App) -> bool {
-        if setting.id == "ocr.status"
-            && (!extensions::ocr_installed(cx) || !self.image_text_row_visible())
-        {
-            return false;
-        }
-        if setting.id.starts_with("shortcuts.screenshot") && !extensions::screenshot_enabled(cx) {
-            return false;
-        }
-        true
     }
 
     fn render_setting(
@@ -2896,9 +2627,6 @@ impl Preferences {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        if setting.id == "ocr.status" {
-            return self.render_image_text_status(first, cx);
-        }
         if matches!(setting.control, Control::ShortcutEntry) {
             return self.render_shortcut_entry(setting, first, cx);
         }
@@ -2967,24 +2695,6 @@ impl Preferences {
                 ))
             )
             .into();
-        }
-        if setting.id == "about.checkUpdates" {
-            use crate::platform::updater::ManualCheck;
-
-            let version = format!("v{}", env!("CARGO_PKG_VERSION"));
-            let portable = core_host::core(cx).is_some_and(|core| core.paths().is_portable());
-            let mut parts = vec![version];
-            if portable {
-                parts.push(i18n::t("preferences:about.portable").to_string());
-            }
-            let result = match self.update_check {
-                Some(ManualCheck::Checking) => Some("common:update.checking"),
-                Some(ManualCheck::Latest) => Some("preferences:about.latest"),
-                Some(ManualCheck::Failed) => Some("common:update.checkError"),
-                Some(ManualCheck::Opened) | None => None,
-            };
-            parts.extend(result.map(|key| i18n::t(key).to_string()));
-            description = parts.join(" · ").into();
         }
         let path = setting.path;
         let settings_json = values::to_json(&self.settings);
@@ -5315,20 +5025,9 @@ impl Render for Preferences {
                     && event.keystroke.key.eq_ignore_ascii_case("escape")
                     && !event.keystroke.modifiers.modified()
                 {
-                    if this.tab == TabId::Sync
-                        && match this.remote.view {
-                            remote_sync::SyncView::Lan => this.close_lan_panel(window, cx),
-                            remote_sync::SyncView::Remote => this.close_remote_panel(window, cx),
-                        }
-                    {
-                        return;
-                    }
                     if this.shortcut_conflict.take().is_some() {
                         cx.notify();
-                    } else if this.shortcut_detail.is_some()
-                        || this.settings_detail.is_some()
-                        || this.extension_page.is_some()
-                    {
+                    } else if this.shortcut_detail.is_some() || this.settings_detail.is_some() {
                         this.close_settings_detail(window, cx);
                     } else {
                         if this.prepare_close(window, cx) {
@@ -5381,9 +5080,6 @@ pub(crate) fn shortcut_conflicts_with_settings(
                 | "shortcuts.pastePlain"
                 | "shortcuts.switchPrevious"
                 | "shortcuts.switchNext"
-                | "shortcuts.screenshot"
-                | "shortcuts.screenshotOcr"
-                | "shortcuts.screenshotTranslate"
                 | "shortcuts.quickPaste"
                 | "shortcuts.quickPasteModifiers"
         )
@@ -5410,18 +5106,6 @@ pub(crate) fn shortcut_conflicts_with_settings(
         (
             "shortcuts.switchNext",
             settings.shortcuts.switch_next.as_str(),
-        ),
-        (
-            "shortcuts.screenshot",
-            settings.shortcuts.screenshot.as_str(),
-        ),
-        (
-            "shortcuts.screenshotOcr",
-            settings.shortcuts.screenshot_ocr.as_str(),
-        ),
-        (
-            "shortcuts.screenshotTranslate",
-            settings.shortcuts.screenshot_translate.as_str(),
         ),
     ] {
         if id != setting_id && shortcut_conflicts(candidate, shortcut) {
@@ -5500,9 +5184,6 @@ pub(super) fn shortcut_path(id: &str) -> Option<&'static str> {
         "shortcuts.pastePlain" => Some("shortcuts.pastePlain"),
         "shortcuts.switchPrevious" => Some("shortcuts.switchPrevious"),
         "shortcuts.switchNext" => Some("shortcuts.switchNext"),
-        "shortcuts.screenshot" => Some("shortcuts.screenshot"),
-        "shortcuts.screenshotOcr" => Some("shortcuts.screenshotOcr"),
-        "shortcuts.screenshotTranslate" => Some("shortcuts.screenshotTranslate"),
         _ => None,
     }
 }
@@ -5601,9 +5282,6 @@ fn shortcut_setting_problem(
         "shortcuts.pastePlain" => &settings.shortcuts.paste_plain,
         "shortcuts.switchPrevious" => &settings.shortcuts.switch_previous,
         "shortcuts.switchNext" => &settings.shortcuts.switch_next,
-        "shortcuts.screenshot" => &settings.shortcuts.screenshot,
-        "shortcuts.screenshotOcr" => &settings.shortcuts.screenshot_ocr,
-        "shortcuts.screenshotTranslate" => &settings.shortcuts.screenshot_translate,
         "shortcuts.quickPasteModifiers" => {
             let status = hotkey::registration_status(cx);
             let mut reasons = Vec::new();
@@ -5721,16 +5399,6 @@ mod tests {
                 "shortcuts.pastePlain",
                 "X+Alt",
                 Some("shortcuts.openPreference"),
-            ),
-            (
-                "shortcuts.pastePlain",
-                &settings.shortcuts.screenshot_translate.clone(),
-                Some("shortcuts.screenshotTranslate"),
-            ),
-            (
-                "shortcuts.pastePlain",
-                &settings.shortcuts.screenshot.clone(),
-                Some("shortcuts.screenshot"),
             ),
             ("shortcuts.openClipboard", "Alt+C", None),
             ("shortcuts.openClipboard", "", None),

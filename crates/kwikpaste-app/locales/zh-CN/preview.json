@@ -22,11 +22,7 @@
   "pin": {
     "close": "关闭（也可双击图片）",
     "copy": "复制",
-    "original": "原文",
-    "resetZoom": "恢复原始大小",
-    "showOriginal": "显示原文",
-    "showTranslated": "显示译文",
-    "translated": "译文"
+    "resetZoom": "恢复原始大小"
   },
   "snippets": {
     "kinds": {
@@ -41,31 +37,11 @@
   "title": {
     "files": "{{count}} 个项目",
     "image": "图片预览",
-    "imageText": "图中文字",
     "loading": "正在加载",
     "text": "文本预览"
   },
-  "translation": {
-    "copy": "复制",
-    "failed": {
-      "auth": "Key 无效或没有权限",
-      "network": "网络不通",
-      "other": "翻译失败：{{message}}",
-      "rateLimited": "请求太频繁，稍后再试",
-      "unsupported": "不支持这个语言"
-    },
-    "paste": "粘贴",
-    "pending": "翻译中…",
-    "retranslate": "重新翻译",
-    "retry": "重试",
-    "source": "{{provider}} · {{from}} → {{to}}",
-    "sourceUnknown": "{{provider}} · {{to}}",
-    "translate": "翻译"
-  },
   "view": {
-    "image": "图片",
     "plain": "原文",
-    "text": "文字",
     "words": "选词"
   },
   "viewer": {
@@ -79,7 +55,6 @@
     "rotate": "向右旋转",
     "save": "另存为",
     "scanQrCode": "识别二维码并复制",
-    "showText": "标出文字",
     "title": "大图预览",
     "zoomIn": "放大",
     "zoomOut": "缩小"

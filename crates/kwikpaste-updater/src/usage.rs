@@ -4,9 +4,9 @@
 //! 每个 UTC 日上报一次（启动后和每轮后台检查确认当天是否已送达），版本变了也补报一次。
 //! 请求带每日随机 ID、上报类型、软件版本、系统、架构、界面语言，
 //! 以及距上次送达的天数、新安装所在的 ISO 周和升级前的版本：服务端靠这些在不持有长期 ID 的情况下精确去重。
-//! 每日 ID 按 UTC 日轮换，不从机器指纹、账号或局域网同步身份派生；发送失败静默跳过，不影响检查更新。
+//! 每日 ID 按 UTC 日轮换，不从机器指纹或账号派生；发送失败静默跳过，不影响检查更新。
 //! 状态文件 `<bootstrap>/update-usage.json` 与 1.x 共用：同一台电脑从 1.x 换到 2.0 不算新增安装。
-//! 只有发布流水线打出的包上报：本地打包、开发和测试构建都不发。
+//! Lite 无线上统计地址，仅 e2e-overrides 显式指定测试地址才发送。
 
 use std::fs;
 use std::io::Write;
@@ -15,12 +15,11 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use kwikpaste_core::Core;
 use kwikpaste_core::settings::{Language, Settings};
-use kwikpaste_core::{AppEnv, Core};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-const ENDPOINT: &str = "https://paste.fastthree.com/api/v2/usage";
 const STATE_FILENAME: &str = "update-usage.json";
 const STATE_VERSION: u16 = 1;
 const SYSTEM: &str = if cfg!(target_os = "macos") {
@@ -28,8 +27,6 @@ const SYSTEM: &str = if cfg!(target_os = "macos") {
 } else {
     "windows"
 };
-/// `native-release.yml` 构建时设置；本机打包、自测和其它 CI 构建都没有，不会混进线上统计。
-const OFFICIAL_BUILD: bool = option_env!("KWIKPASTE_OFFICIAL_BUILD").is_some();
 
 #[derive(Default)]
 pub(crate) struct UsageState {
@@ -75,31 +72,11 @@ struct Payload {
     days_since_last: Option<i64>,
     install_week: Option<String>,
     previous_version: Option<String>,
-    extensions: Vec<ExtensionUsage>,
-}
-
-#[derive(Serialize)]
-struct ExtensionUsage {
-    id: String,
-    version: String,
-    enabled: bool,
-}
-
-/// 只上报安装版本与启用状态，不携带路径、扩展自有状态或协议内部信息。
-fn installed_extensions(core: &Core) -> Vec<ExtensionUsage> {
-    core.installed_extensions()
-        .into_iter()
-        .map(|(id, installed)| ExtensionUsage {
-            id,
-            version: installed.version,
-            enabled: installed.enabled,
-        })
-        .collect()
 }
 
 /// 在 core runtime 后台发送，检查更新不等网络和磁盘；多次触发排队执行，状态读写不会交错。
 pub(crate) fn schedule(core: &Core, state: &Arc<UsageState>) {
-    let Some(endpoint) = endpoint(core.info().env) else {
+    let Some(endpoint) = crate::overrides::var(crate::overrides::USAGE_ENDPOINT) else {
         return;
     };
 
@@ -111,14 +88,6 @@ pub(crate) fn schedule(core: &Core, state: &Arc<UsageState>) {
             log::debug!("update usage report skipped: {err:#}");
         }
     });
-}
-
-/// 只有正式发布的包发往线上；`e2e-overrides` 下可以指定地址（开发构建也发）。
-fn endpoint(env: AppEnv) -> Option<String> {
-    if let Some(endpoint) = crate::overrides::var(crate::overrides::USAGE_ENDPOINT) {
-        return Some(endpoint);
-    }
-    (env == AppEnv::Prod && OFFICIAL_BUILD).then(|| ENDPOINT.to_owned())
 }
 
 /// 每日 ID 在发送前落盘，重启或发送失败都不会让同一天换出第二个 ID；送达后才记下当天和版本。
@@ -137,7 +106,6 @@ async fn report(core: &Core, endpoint: &str) -> Result<()> {
     }
 
     let payload = Payload {
-        extensions: installed_extensions(core),
         daily_id: state.daily_id.clone(),
         kind,
         version: version.clone(),
@@ -302,7 +270,6 @@ mod tests {
 
     fn payload(kind: Kind) -> Payload {
         Payload {
-            extensions: Vec::new(),
             daily_id: Uuid::new_v4().to_string(),
             kind,
             version: "2.0.0".to_owned(),
@@ -423,11 +390,11 @@ mod tests {
     }
 
     #[test]
-    fn payload_contains_exactly_the_ten_fields() {
+    fn payload_contains_exactly_the_nine_fields() {
         let json = serde_json::to_value(payload(Kind::First)).unwrap();
         let object = json.as_object().unwrap();
 
-        assert_eq!(object.len(), 10);
+        assert_eq!(object.len(), 9);
         for key in [
             "dailyId",
             "kind",
@@ -438,51 +405,22 @@ mod tests {
             "daysSinceLast",
             "installWeek",
             "previousVersion",
-            "extensions",
         ] {
             assert!(object.contains_key(key), "{key}");
         }
         assert_eq!(json["kind"], "first");
-        assert_eq!(json["extensions"], serde_json::json!([]));
         assert_eq!(json["language"], "en-US");
         assert_eq!(json["installWeek"], serde_json::Value::Null);
         assert_eq!(serde_json::to_value(Kind::Active).unwrap(), "active");
     }
 
+    /// Lite 正式构建不能开启统计。
     #[test]
-    fn payload_reports_installed_extensions_without_protocol_or_paths() {
-        let core = crate::testing::TestCore::start("2.0.0");
-        let file = core.root().join("extension.exe");
-        fs::write(&file, b"MZ fake extension").unwrap();
-        core.block_on(core.core.install_extension(
-            "ocr",
-            "1.0.0",
-            kwikpaste_ext_protocol::OCR_PROTOCOL,
-            &file,
-        ))
-        .unwrap();
-        core.block_on(core.core.set_extension_enabled("ocr", false))
-            .unwrap();
-        let mut payload = payload(Kind::Active);
-        payload.extensions = installed_extensions(&core.core);
-        let json = serde_json::to_value(payload).unwrap();
-        assert_eq!(
-            json["extensions"],
-            serde_json::json!([{"id":"ocr","version":"1.0.0","enabled":false}])
-        );
-    }
-
-    /// 开发构建和本机打的包默认不上报；只有发布流水线的正式构建发往线上（这里只比较地址，不发请求）。
-    #[test]
-    fn only_official_builds_report_by_default() {
+    fn lite_has_no_production_usage_endpoint() {
         if cfg!(feature = "e2e-overrides") {
             return;
         }
-        assert_eq!(endpoint(AppEnv::Dev), None);
-        assert_eq!(
-            endpoint(AppEnv::Prod).as_deref(),
-            OFFICIAL_BUILD.then_some(ENDPOINT)
-        );
+        assert!(crate::overrides::var(crate::overrides::USAGE_ENDPOINT).is_none());
     }
 
     #[test]
@@ -508,7 +446,7 @@ mod tests {
             assert_eq!(requests.len(), 1);
             assert!(requests[0].line.starts_with("POST /api/v2/usage HTTP/1.1"));
             let body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
-            assert_eq!(body.as_object().unwrap().len(), 10);
+            assert_eq!(body.as_object().unwrap().len(), 9);
             assert_eq!(body["kind"], "active");
             assert_eq!(body["version"], "2.0.0");
             assert_eq!(body["daysSinceLast"], 3);

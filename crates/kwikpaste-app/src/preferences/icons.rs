@@ -24,8 +24,6 @@ pub enum PrefIcon {
     CheckCircle,
     Loader,
     FolderOpen,
-    FolderSync,
-    Puzzle,
     RotateCcw,
     Refresh,
     Grip,
@@ -65,10 +63,6 @@ pub enum PrefIcon {
     MousePointer,
     ChevronRight,
     ArrowLeft,
-    ScanText,
-    Smartphone,
-    Languages,
-    Crop,
 }
 
 impl PrefIcon {
@@ -90,8 +84,6 @@ impl PrefIcon {
             Self::CheckCircle => include_str!("icons/lucide-check-circle-2.svg"),
             Self::Loader => include_str!("icons/lucide-loader-circle.svg"),
             Self::FolderOpen => include_str!("icons/lucide-folder-open.svg"),
-            Self::FolderSync => include_str!("icons/lucide-folder-sync.svg"),
-            Self::Puzzle => include_str!("icons/lucide-puzzle.svg"),
             Self::RotateCcw => include_str!("icons/lucide-rotate-ccw.svg"),
             Self::Refresh => include_str!("icons/lucide-refresh-cw.svg"),
             Self::Grip => include_str!("icons/lucide-grip-vertical.svg"),
@@ -131,10 +123,6 @@ impl PrefIcon {
             Self::MousePointer => include_str!("icons/lucide-mouse-pointer-2.svg"),
             Self::ChevronRight => include_str!("icons/lucide-chevron-right.svg"),
             Self::ArrowLeft => include_str!("icons/lucide-arrow-left.svg"),
-            Self::ScanText => include_str!("icons/lucide-scan-text.svg"),
-            Self::Smartphone => include_str!("icons/lucide-smartphone.svg"),
-            Self::Languages => include_str!("icons/lucide-languages.svg"),
-            Self::Crop => include_str!("icons/lucide-crop.svg"),
         }
     }
 

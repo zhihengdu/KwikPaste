@@ -20,8 +20,6 @@ pub struct Settings {
     pub appearance: Appearance,
     pub shortcuts: Shortcuts,
     pub clipboard: Clipboard,
-    pub sync: SyncSettings,
-    pub extensions: ExtensionSettings,
     pub onboarding: Onboarding,
     pub update: Update,
 }
@@ -45,7 +43,7 @@ pub struct General {
     pub tray_icon_style: TrayIconStyle,
     /// macOS Dock / Windows 任务栏图标。
     pub dock_icon: bool,
-    /// 离线模式：不连任何外网（更新、统计、公告、扩展目录、反馈、远程同步、翻译、微信输入法）；局域网同步照常。
+    /// 离线模式：不连接公告和反馈服务。
     pub offline_mode: bool,
 }
 
@@ -230,10 +228,6 @@ pub struct Shortcuts {
     /// 切换后提示小窗的位置和停留的秒数。
     pub switch_hint_position: SwitchHintPosition,
     pub switch_hint_seconds: u8,
-    /// 全局：截图、截图识字、截图翻译。只在截图扩展装好并启用时注册；空字符串表示停用。
-    pub screenshot: String,
-    pub screenshot_ocr: String,
-    pub screenshot_translate: String,
 }
 
 impl Default for Shortcuts {
@@ -261,25 +255,6 @@ impl Default for Shortcuts {
             switch_next: String::new(),
             switch_hint_position: SwitchHintPosition::default(),
             switch_hint_seconds: 2,
-            // 同 open_clipboard：macOS 不用只带 ⌥ 的组合。
-            screenshot: if cfg!(target_os = "macos") {
-                "Control+Alt+A"
-            } else {
-                "Alt+A"
-            }
-            .into(),
-            screenshot_ocr: if cfg!(target_os = "macos") {
-                "Control+Alt+O"
-            } else {
-                "Alt+Shift+O"
-            }
-            .into(),
-            screenshot_translate: if cfg!(target_os = "macos") {
-                "Control+Alt+T"
-            } else {
-                "Alt+Shift+T"
-            }
-            .into(),
         }
     }
 }
@@ -1153,111 +1128,6 @@ pub enum WindowPosition {
     Center,
 }
 
-/// 多设备同步。设备身份与已配对设备不放这里：`settings.json` 会进备份包，导到别的电脑就成了冒充。
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default, rename_all = "camelCase")]
-pub struct SyncSettings {
-    pub lan: LanSync,
-    pub remote: RemoteSync,
-}
-
-pub const LAN_SYNC_DEVICE_NAME_MAX_CHARS: usize = 40;
-pub const LAN_SYNC_MAX_IMAGE_MB_MIN: u32 = 1;
-pub const LAN_SYNC_MAX_IMAGE_MB_MAX: u32 = 100;
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default, rename_all = "camelCase")]
-pub struct LanSync {
-    pub enabled: bool,
-    /// 在其他设备上显示的名称；留空时用系统的电脑名。
-    pub device_name: String,
-    /// 收到其他设备的复制后，同时写入本机系统剪贴板，可以直接粘贴。
-    pub write_clipboard: bool,
-    pub text: bool,
-    pub image: bool,
-    /// 仅发送本机已收藏或已加入自定义分组的记录。
-    pub only_favorites_or_grouped: bool,
-    /// 单张图片超过这个大小就不发送也不接收。
-    pub max_image_mb: u32,
-}
-
-impl Default for LanSync {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            device_name: String::new(),
-            write_clipboard: true,
-            text: true,
-            image: true,
-            only_favorites_or_grouped: false,
-            max_image_mb: 20,
-        }
-    }
-}
-
-impl LanSync {
-    /// 同步图片的大小上限。设置文件按宽松规则读入、不过校验，手改出来的值在这里收进允许范围，
-    /// 免得接收缓冲跟着一个离谱的值涨。
-    pub fn max_image_bytes(&self) -> u64 {
-        let mb = self
-            .max_image_mb
-            .clamp(LAN_SYNC_MAX_IMAGE_MB_MIN, LAN_SYNC_MAX_IMAGE_MB_MAX);
-        u64::from(mb) * 1024 * 1024
-    }
-}
-
-/// 通过官方或自托管服务端同步剪贴板内容的设置。
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default, rename_all = "camelCase")]
-pub struct RemoteSync {
-    pub enabled: bool,
-    pub text: bool,
-    pub image: bool,
-    /// 限制本机实时发送和历史上传，不影响接收与独立的设置同步。
-    pub only_favorites_or_grouped: bool,
-    pub settings: bool,
-    pub write_clipboard: bool,
-    pub image_quality: RemoteImageQuality,
-    pub max_image_mb: u32,
-    pub full_history: bool,
-}
-
-impl Default for RemoteSync {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            text: true,
-            image: true,
-            only_favorites_or_grouped: false,
-            settings: true,
-            write_clipboard: true,
-            image_quality: RemoteImageQuality::High,
-            max_image_mb: 20,
-            full_history: false,
-        }
-    }
-}
-
-impl RemoteSync {
-    /// 用户设的单张图片上限，收进允许范围（同 [`LanSync::max_image_bytes`]）。
-    pub fn max_image_bytes(&self) -> u64 {
-        let mb = self
-            .max_image_mb
-            .clamp(LAN_SYNC_MAX_IMAGE_MB_MIN, LAN_SYNC_MAX_IMAGE_MB_MAX);
-        u64::from(mb) * 1024 * 1024
-    }
-}
-
-/// 自托管服务端接收图片时采用的压缩档位。
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum RemoteImageQuality {
-    Original,
-    #[default]
-    High,
-    Saver,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Feedback {
@@ -1299,88 +1169,4 @@ pub struct Update {
     pub prompted_at: Option<String>,
     /// 静默安装没成功的版本：这个版本以后只走提示，不再静默重试。
     pub failed_silent_version: Option<String>,
-}
-
-/// 扩展的宿主设置，不包含身份或远程设备数据。
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default, rename_all = "camelCase")]
-pub struct ExtensionSettings {
-    pub wetype: WeTypeSettings,
-    pub translate: TranslateSettings,
-    pub screenshot: ScreenshotSettings,
-}
-
-pub use kwikpaste_ext_protocol::ScreenshotToolbarLayout;
-
-/// 截图扩展的设置。
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default, rename_all = "camelCase")]
-pub struct ScreenshotSettings {
-    /// 每次截图都存成一条图片记录（带识别出的文字）。关闭时只有复制出去的内容进历史。
-    pub store_history: bool,
-    pub toolbar_layout: ScreenshotToolbarLayout,
-}
-
-/// 翻译扩展的设置。AI 接口的地址、Key、模型、提示词不在这里：`settings.json` 会进备份，
-/// 反馈上报还会带上改过的设置项，它们存在扩展的状态目录里。
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default, rename_all = "camelCase")]
-pub struct TranslateSettings {
-    pub engine: TranslateEngineKind,
-    /// 首选语言（BCP 47）；空串表示跟随界面语言。
-    pub first_language: String,
-    /// 第二语言；空串表示英语，首选语言是英语时为简体中文。
-    pub second_language: String,
-    /// 在列表卡片上显示译文；关掉后只在预览里看。
-    pub show_on_cards: bool,
-    /// 自动翻译新复制的外文。
-    pub auto: bool,
-}
-
-impl Default for TranslateSettings {
-    fn default() -> Self {
-        Self {
-            engine: TranslateEngineKind::Free,
-            first_language: String::new(),
-            second_language: String::new(),
-            show_on_cards: true,
-            auto: false,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub enum TranslateEngineKind {
-    /// 免密钥的网页接口，由扩展依次尝试几家。
-    #[default]
-    Free,
-    /// 只用指定的一家免密钥网页接口。
-    Google,
-    Microsoft,
-    Volc,
-    Transmart,
-    /// 用户自己填的 OpenAI 兼容接口。
-    Ai,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default, rename_all = "camelCase")]
-pub struct WeTypeSettings {
-    pub send_text: bool,
-    pub send_image: bool,
-    /// 识别为密钥、Token 的内容也发送。旧配置没有这一项，升级后按默认开启。
-    pub send_sensitive: bool,
-    pub write_clipboard: bool,
-}
-
-impl Default for WeTypeSettings {
-    fn default() -> Self {
-        Self {
-            send_text: true,
-            send_image: true,
-            send_sensitive: true,
-            write_clipboard: true,
-        }
-    }
 }

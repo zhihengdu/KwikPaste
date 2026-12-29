@@ -14,7 +14,6 @@ use kwikpaste_core::clipboard::{ClipboardPayload, TextPayload};
 use kwikpaste_core::{
     db::overview::{ClearScope, ContentCategory},
     readable_export::{ExportFormat, ExportOptions},
-    sync::LanSyncNetwork,
 };
 use serde_json::json;
 
@@ -90,9 +89,6 @@ pub const LIST_BENCH: &str = "--selftest-list-bench";
 pub const LIST_DEMO: &str = "--selftest-list-demo";
 /// 列表数据改由临时目录里的真 core 提供（灌入合成记录），可与 `--selftest-list-demo` 合用。
 pub const CORE_LIST: &str = "--selftest-core-list";
-/// 图片文字识别演示：完整应用跑在自己的数据目录里，启动时存入 `KP_OCR_DEMO_DIR` 下的 PNG 并开启识别，
-/// 供截图核对面板搜索、右键菜单和偏好页状态行。不读写系统剪贴板。
-pub const OCR_DEMO: &str = "--selftest-ocr-demo";
 /// 主窗口交互自测：示例夹具上按脚本派发按键、检查状态（见 `clipboard::view::selftest`），退出码表示结果。
 pub const PANEL_UI: &str = "--selftest-panel-ui";
 /// 偏好设置窗口交互自测：打开窗口、切换页面、写入开关并验证搜索路径。
@@ -129,7 +125,6 @@ pub fn kind() -> Option<&'static str> {
         (LIST_BENCH, "list-bench"),
         (LIST_DEMO, "list-demo"),
         (CORE_LIST, "core-list"),
-        (OCR_DEMO, "ocr-demo"),
         (PANEL_UI, "panel-ui"),
         (PREFERENCES, "preferences"),
         (ONBOARDING, "onboarding"),
@@ -260,9 +255,6 @@ impl log::Log for StderrLogger {
 
 /// 按开关安排自测流程。在 `platform::start` 之后调用。
 pub fn schedule(cx: &mut App) {
-    if enabled(OCR_DEMO) && std::env::var("KP_OCR_DEMO_VERIFY").as_deref() == Ok("1") {
-        ocr_demo_verify(cx);
-    }
     #[cfg(target_os = "macos")]
     if enabled(DRAGOUT) {
         let mut payload_seen = false;
@@ -509,7 +501,6 @@ fn preferences(cx: &mut App) {
             storage_category_cleanup_checked,
             storage_source_cleanup_checked,
             readable_export_checked,
-            lan_sync_checked,
         ) = if let Some(core) = core {
             let storage_overview_checked = core.storage_overview().await.is_ok();
             let storage_category_cleanup_checked = core
@@ -533,34 +524,14 @@ fn preferences(cx: &mut App) {
                 })
                 .await
                 .is_ok();
-            let lan_sync_checked = core
-                .update_settings(json!({ "sync": { "lan": { "enabled": true } } }))
-                .await
-                .is_ok();
-            let _ = core.start_lan_sync(LanSyncNetwork::loopback()).await;
-            let mut state = core.lan_sync_state();
-            for _ in 0..20 {
-                if state.running {
-                    break;
-                }
-                cx.background_executor()
-                    .timer(Duration::from_millis(50))
-                    .await;
-                state = core.lan_sync_state();
-            }
-            let lan_sync_checked = lan_sync_checked && state.running;
-            let _ = core
-                .update_settings(json!({ "sync": { "lan": { "enabled": false } } }))
-                .await;
             (
                 storage_overview_checked,
                 storage_category_cleanup_checked,
                 storage_source_cleanup_checked,
                 readable_export_checked,
-                lan_sync_checked,
             )
         } else {
-            (false, false, false, false, false)
+            (false, false, false, false)
         };
         let search_checked = crate::preferences::view::search_matches(
             "tray",
@@ -573,7 +544,7 @@ fn preferences(cx: &mut App) {
         .contains(':');
         let number_unit_checked = !i18n::t("preferences:schema.numberSuffixes.seconds").contains(':');
         log::info!(
-            "preferences selftest: opened=true switched=true setting_updated={setting_updated} shortcut_conflict_checked={shortcut_conflict_checked} shortcut_recording_checked={shortcut_recording_checked} import_confirmation_checked={import_confirmation_checked} storage_overview_checked={storage_overview_checked} storage_category_cleanup_checked={storage_category_cleanup_checked} storage_source_cleanup_checked={storage_source_cleanup_checked} readable_export_checked={readable_export_checked} lan_sync_checked={lan_sync_checked} search_checked={search_checked} select_label_checked={select_label_checked} number_unit_checked={number_unit_checked} overview_load_finished={storage_overview_checked}"
+            "preferences selftest: opened=true switched=true setting_updated={setting_updated} shortcut_conflict_checked={shortcut_conflict_checked} shortcut_recording_checked={shortcut_recording_checked} import_confirmation_checked={import_confirmation_checked} storage_overview_checked={storage_overview_checked} storage_category_cleanup_checked={storage_category_cleanup_checked} storage_source_cleanup_checked={storage_source_cleanup_checked} readable_export_checked={readable_export_checked} search_checked={search_checked} select_label_checked={select_label_checked} number_unit_checked={number_unit_checked} overview_load_finished={storage_overview_checked}"
         );
         cx.update(|cx| cx.quit());
     })
@@ -639,46 +610,6 @@ fn smoke(cx: &mut App) {
             std::process::exit(1);
         }
         cx.update(|cx| cx.quit());
-    })
-    .detach();
-}
-
-/// 通过演示环境安装的旁置扩展执行真实识别，然后退出且不触碰生产数据。
-fn ocr_demo_verify(cx: &mut App) {
-    let Some(core) = crate::core_host::core(cx).cloned() else {
-        log::error!("OCR demo has no core");
-        std::process::exit(1);
-    };
-    cx.spawn(async move |cx| {
-        let deadline = std::time::Instant::now() + Duration::from_secs(120);
-        loop {
-            let status = match core.ocr_status().await {
-                Ok(status) => status,
-                Err(err) => {
-                    log::error!("OCR demo status failed: {err}");
-                    std::process::exit(1);
-                }
-            };
-            if !status.running && status.pending == 0 {
-                if !status.enabled
-                    || status.total_images == 0
-                    || status.with_text != status.total_images
-                {
-                    log::error!("OCR demo acceptance failed: {status:?}");
-                    std::process::exit(1);
-                }
-                log::info!("OCR demo acceptance passed: {status:?}");
-                cx.update(|cx| cx.quit());
-                break;
-            }
-            if std::time::Instant::now() >= deadline {
-                log::error!("OCR demo queue did not drain: {status:?}");
-                std::process::exit(1);
-            }
-            cx.background_executor()
-                .timer(Duration::from_millis(100))
-                .await;
-        }
     })
     .detach();
 }

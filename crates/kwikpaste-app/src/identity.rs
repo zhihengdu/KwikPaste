@@ -47,8 +47,8 @@ pub fn identifier() -> &'static str {
 /// 托盘提示等处显示的名字；开发构建标出来，免得和本机的 1.x 混淆。
 pub fn display_name() -> &'static str {
     if cfg!(feature = "production-identity") {
-        kwikpaste_core::APP_NAME
+        "KwikPaste Lite"
     } else {
-        "KwikPaste (native dev)"
+        "KwikPaste Lite (native dev)"
     }
 }

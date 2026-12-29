@@ -1,4 +1,4 @@
-// Checks that no release target of the native workspace pulls in rustls or ring.
+// Checks that no release target of the native workspace pulls in rustls, ring or removed Lite services.
 //
 // TLS goes through the system (SChannel on Windows, Security.framework on macOS): reqwest is used with
 // default features off plus native-tls. rustls with ring (or aws-lc-rs) would add about 1 MB to the
@@ -16,7 +16,20 @@ const TARGETS = [
   "x86_64-apple-darwin",
   "aarch64-apple-darwin",
 ];
-const FORBIDDEN = ["ring", "rustls"];
+const FORBIDDEN = [
+  "ring",
+  "rustls",
+  "mdns-sd",
+  "if-addrs",
+  "snow",
+  "spake2",
+  "webp",
+  "whatlang",
+  "kwikpaste-ext-protocol",
+  "kwikpaste-ext-ocr",
+  "kwikpaste-ext-translate",
+  "kwikpaste-ext-screenshot",
+];
 
 const say = (line) => {
   process.stdout.write(`${line}\n`);

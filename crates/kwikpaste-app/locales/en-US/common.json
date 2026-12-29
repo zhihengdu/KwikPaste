@@ -11,7 +11,7 @@
     "save": "Save"
   },
   "app": {
-    "tagline": "Cross-platform clipboard manager"
+    "tagline": "Local clipboard manager · Lite"
   },
   "health": {
     "gaveUpBody": "KwikPaste exited unexpectedly several times and automatic restart has been paused.",

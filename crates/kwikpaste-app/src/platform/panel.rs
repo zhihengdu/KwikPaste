@@ -112,10 +112,6 @@ pub enum PanelCommand {
     /// 退出编辑态，前台还给进入前的窗口；完成后发 [`PanelEvent::EditingEnded`]。
     EndEditing,
     /// 系统「文本大小」变了，面板的最小、默认尺寸跟着补偿。
-    #[cfg_attr(
-        target_os = "macos",
-        expect(dead_code, reason = "macOS 没有单独的文本大小设置")
-    )]
     SetTextScale(f64),
     /// 切换单栏或双栏，立即更新原生最小尺寸与记住的宽度。
     SetLayout(ListLayout),
@@ -132,6 +128,10 @@ pub enum PanelCommand {
     /// 非激活窗口上的鼠标按下重新捕获或释放导航键。
     SetInputCapture(bool),
     /// 原生层截获了面板拖动区/缩放边的按下，GPUI 没有机会让弹出菜单自行收起。
+    #[cfg_attr(
+        target_os = "macos",
+        expect(dead_code, reason = "仅 Windows 非激活面板使用")
+    )]
     DismissPopup,
 }
 
@@ -208,7 +208,6 @@ impl Panel {
     }
 
     /// 面板窗口，钩子按键派发用；窗口打开之前为 `None`。
-    #[cfg_attr(target_os = "macos", expect(dead_code, reason = "macOS 不用键盘钩子"))]
     pub fn window(&self) -> Option<AnyWindowHandle> {
         self.window
     }

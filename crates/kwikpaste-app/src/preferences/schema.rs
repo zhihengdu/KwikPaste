@@ -22,8 +22,6 @@ pub enum TabId {
     Capture,
     Organize,
     Data,
-    Sync,
-    Extensions,
     About,
 }
 
@@ -38,8 +36,6 @@ impl TabId {
             Self::Capture => "capture",
             Self::Organize => "organize",
             Self::Data => "data",
-            Self::Sync => "sync",
-            Self::Extensions => "extensions",
             Self::About => "about",
         }
     }
@@ -73,7 +69,6 @@ pub enum TilesKind {
     ListStyle,
     PanelLayout,
     WindowPosition,
-    ScreenshotToolbar,
 }
 
 impl TilesKind {
@@ -84,7 +79,6 @@ impl TilesKind {
             Self::ListStyle => LIST_STYLES,
             Self::PanelLayout => PANEL_LAYOUTS,
             Self::WindowPosition => WINDOW_POSITIONS,
-            Self::ScreenshotToolbar => &["capsule", "grouped", "stacked"],
         }
     }
 }
@@ -159,12 +153,6 @@ pub enum Control {
     CleanupStatus,
     /// 数据概览。
     StorageOverview,
-    /// 局域网同步的设备、配对与连接控制面板。
-    LanSync,
-    /// 官方扩展的安装、更新与启用控制面板。
-    Extensions,
-    /// 图片文字识别的进度、结果和系统能力（开关下面的一行，按状态换标题和按钮）。
-    ImageTextStatus,
     ShortcutRecorder,
     /// 一个全局功能的全部触发方式：行内列出，点进二级页增删。
     ShortcutEntry,
@@ -183,8 +171,6 @@ impl Control {
                 | Self::RetentionRules
                 | Self::CustomRules
                 | Self::AutoGroupRules
-                | Self::LanSync
-                | Self::Extensions
                 | Self::PanelShortcuts
         )
     }
@@ -413,62 +399,10 @@ fn build_tabs(portable: bool) -> Vec<Tab> {
             sections: data_sections(),
         },
         Tab {
-            id: TabId::Sync,
-            group: Group::Data,
-            icon: PrefIcon::FolderSync,
-            sections: vec![Section {
-                id: "lanSync",
-                settings: vec![
-                    Setting::new("sync.lan.devices", Control::LanSync).keywords(&[
-                        "sync", "lan", "network", "pair", "device", "ipv4", "ipv6", "remote",
-                        "server", "docker", "cloud", "internet",
-                    ]),
-                ],
-            }],
-        },
-        Tab {
-            id: TabId::Extensions,
-            group: Group::Data,
-            icon: PrefIcon::Puzzle,
-            sections: extensions_sections(),
-        },
-        Tab {
             id: TabId::About,
             group: Group::Data,
             icon: PrefIcon::Info,
             sections: about_sections(),
-        },
-    ]
-}
-
-fn extensions_sections() -> Vec<Section> {
-    vec![
-        Section {
-            id: "extensions",
-            settings: vec![
-                Setting::new("extensions.manager", Control::Extensions).keywords(&[
-                    "扩展",
-                    "插件",
-                    "extension",
-                    "plugin",
-                    "OCR",
-                    "文字识别",
-                ]),
-            ],
-        },
-        Section {
-            id: "imageText",
-            settings: vec![
-                Setting::new("ocr.status", Control::ImageTextStatus).keywords(&[
-                    "ocr",
-                    "image",
-                    "text",
-                    "recognize",
-                    "progress",
-                    "language",
-                    "文字识别",
-                ]),
-            ],
         },
     ]
 }
@@ -569,17 +503,6 @@ const PAUSE_KEYWORDS: &[&str] = &[
     "pause",
 ];
 
-const SCREENSHOT_KEYWORDS: &[&str] = &[
-    "shortcut",
-    "hotkey",
-    "快捷键",
-    "screenshot",
-    "截图",
-    "ocr",
-    "translate",
-    "翻译",
-];
-
 /// 快捷键页：每个全局功能一行（点进去管理触发方式）、停用规则、剪贴板窗口内的按键。
 /// 双击按键、鼠标按键、Win+V 的设置都在「打开剪贴板窗口」的二级页里，关键词挂在这一行上。
 fn shortcut_sections() -> Vec<Section> {
@@ -630,15 +553,6 @@ fn shortcut_sections() -> Vec<Section> {
                 Setting::new("shortcuts.openPreference", Control::ShortcutEntry)
                     .path("shortcuts.openPreference")
                     .keywords(&["shortcut", "hotkey", "快捷键", "preference"]),
-                Setting::new("shortcuts.screenshot", Control::ShortcutEntry)
-                    .path("shortcuts.screenshot")
-                    .keywords(SCREENSHOT_KEYWORDS),
-                Setting::new("shortcuts.screenshotOcr", Control::ShortcutEntry)
-                    .path("shortcuts.screenshotOcr")
-                    .keywords(SCREENSHOT_KEYWORDS),
-                Setting::new("shortcuts.screenshotTranslate", Control::ShortcutEntry)
-                    .path("shortcuts.screenshotTranslate")
-                    .keywords(SCREENSHOT_KEYWORDS),
             ],
         },
         Section {
@@ -1145,6 +1059,26 @@ fn capture_sections() -> Vec<Section> {
                     .keywords(&["exclude", "ignore", "app", "source", "黑名单", "排除应用"]),
             ],
         },
+        Section {
+            id: "captureRules",
+            settings: vec![
+                Setting::new("customRules", Control::CustomRules)
+                    .path(kwikpaste_core::settings::paths::CUSTOM_RULES)
+                    .keywords(&[
+                        "regex",
+                        "pattern",
+                        "snippet",
+                        "sensitive",
+                        "ignore",
+                        "include",
+                        "UUID",
+                        "code",
+                        "正则",
+                        "排除",
+                        "代码",
+                    ]),
+            ],
+        },
     ]
 }
 
@@ -1169,9 +1103,6 @@ fn organize_sections() -> Vec<Section> {
                 Setting::new("autoGroupRules", Control::AutoGroupRules)
                     .path("clipboard.autoGroupRules")
                     .keywords(&["group", "app", "source", "code", "editor", "snippet"]),
-                Setting::new("customRules", Control::CustomRules)
-                    .path(kwikpaste_core::settings::paths::CUSTOM_RULES)
-                    .keywords(&["regex", "pattern", "snippet", "sensitive", "ignore"]),
             ],
         },
         Section {
@@ -1369,13 +1300,6 @@ fn about_sections() -> Vec<Section> {
             ],
         },
         Section {
-            id: "updates",
-            settings: vec![
-                Setting::new("about.checkUpdates", Control::Action { danger: false })
-                    .keywords(&["update", "version"]),
-            ],
-        },
-        Section {
             id: "diagnostics",
             settings: vec![
                 Setting::new(
@@ -1428,9 +1352,9 @@ mod tests {
                 shortcut_sections(),
                 "globalShortcuts",
                 [
-                    "shortcuts.screenshot",
-                    "shortcuts.screenshotOcr",
-                    "shortcuts.screenshotTranslate",
+                    "shortcuts.quickPaste",
+                    "shortcuts.quickSwitch",
+                    "shortcuts.openPreference",
                 ],
             ),
         ] {
@@ -1488,8 +1412,6 @@ mod tests {
                 TabId::Capture,
                 TabId::Organize,
                 TabId::Data,
-                TabId::Sync,
-                TabId::Extensions,
                 TabId::About,
             ]
         );
@@ -1543,10 +1465,7 @@ mod tests {
             find("autoGroupRules"),
             (TabId::Organize, "organizeRules", false)
         );
-        assert_eq!(
-            find("customRules"),
-            (TabId::Organize, "organizeRules", false)
-        );
+        assert_eq!(find("customRules"), (TabId::Capture, "captureRules", false));
         assert_eq!(find("copy.updateOnReuse"), (TabId::Organize, "sort", false));
         assert_eq!(
             find("actions.deleteConfirm"),
@@ -1767,36 +1686,6 @@ mod tests {
                 keyword,
                 "",
                 sound.settings[2].keywords
-            ));
-        }
-    }
-    #[test]
-    fn image_text_status_lives_only_in_extensions() {
-        let capture = capture_sections();
-        let rows: Vec<_> = capture
-            .iter()
-            .flat_map(|section| &section.settings)
-            .collect();
-        assert!(rows.iter().all(|setting| setting.id != "ocr.enabled"));
-        assert!(rows.iter().all(|setting| setting.id != "ocr.status"));
-        let extensions = extensions_sections();
-        assert!(
-            extensions
-                .iter()
-                .flat_map(|section| &section.settings)
-                .any(|setting| setting.id == "ocr.status"
-                    && matches!(setting.control, Control::ImageTextStatus))
-        );
-        let tabs = tabs(false);
-        let sync = tabs.iter().position(|tab| tab.id == TabId::Sync).unwrap();
-        assert_eq!(tabs[sync + 1].id, TabId::Extensions);
-        let manager = &extensions[0].settings[0];
-        assert!(manager.control.full_width());
-        for keyword in ["扩展", "插件", "extension", "plugin", "OCR", "文字识别"] {
-            assert!(super::super::view::search_matches(
-                keyword,
-                "",
-                manager.keywords
             ));
         }
     }

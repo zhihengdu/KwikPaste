@@ -90,11 +90,6 @@ fn every_released_settings_file_loads_without_fallback() {
             100,
             "{name}"
         );
-        assert_eq!(
-            store.snapshot().extensions.wetype,
-            kwikpaste_core::settings::WeTypeSettings::default(),
-            "{name}"
-        );
     }
 }
 
@@ -246,24 +241,11 @@ fn customized_settings_round_trip_exactly() {
     expected["appearance"]["fontFamily"] = Value::from("");
     expected["general"]["offlineMode"] = Value::from(false);
     expected["general"]["trayIconStyle"] = Value::from("default");
-    expected["sync"]["lan"]["onlyFavoritesOrGrouped"] = Value::Bool(false);
-    expected["sync"]["remote"] = serde_json::json!({
-        "enabled": false, "text": true, "image": true, "settings": true, "writeClipboard": true,
-        "imageQuality": "high", "maxImageMb": 20, "fullHistory": false, "onlyFavoritesOrGrouped": false
-    });
-    expected["extensions"] = serde_json::json!({
-        "wetype":{"sendText":true,"sendImage":true,"sendSensitive":true,"writeClipboard":true},
-        "translate":{"engine":"free","firstLanguage":"","secondLanguage":"","showOnCards":true,"auto":false},
-        "screenshot":{"storeHistory":false,"toolbarLayout":"capsule"}
-    });
-    let shortcuts = kwikpaste_core::settings::Shortcuts::default();
+    expected.as_object_mut().unwrap().remove("sync");
     expected["shortcuts"]["switchPrevious"] = Value::String(String::new());
     expected["shortcuts"]["switchNext"] = Value::String(String::new());
     expected["shortcuts"]["switchHintPosition"] = Value::from("bottomRight");
     expected["shortcuts"]["switchHintSeconds"] = Value::from(2);
-    expected["shortcuts"]["screenshot"] = Value::from(shortcuts.screenshot);
-    expected["shortcuts"]["screenshotOcr"] = Value::from(shortcuts.screenshot_ocr);
-    expected["shortcuts"]["screenshotTranslate"] = Value::from(shortcuts.screenshot_translate);
     // 旧文件中的更新选项已移除，读取时忽略，保存时不再写出。
     let update = expected["update"].as_object_mut().unwrap();
     for key in [
@@ -341,7 +323,6 @@ fn one_unreadable_field_keeps_the_rest_of_the_file() {
     assert_eq!(settings.clipboard.history.max_count, 0);
     assert_eq!(settings.clipboard.history.storage_limit_mb, 4096);
     assert_eq!(settings.shortcuts.open_clipboard, "Control+Shift+V");
-    assert_eq!(settings.sync.lan.device_name, "书房电脑");
     assert_eq!(settings.clipboard.history.rules.len(), 5);
     assert!(report.history_degraded());
     assert_eq!(report.fallbacks.len(), 2);

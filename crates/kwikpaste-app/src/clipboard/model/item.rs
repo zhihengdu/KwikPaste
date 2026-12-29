@@ -34,14 +34,6 @@ pub enum SubKind {
     Path,
 }
 
-/// 记录产生的平台（core `Platform`）；局域网同步的记录用它选设备图标。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Platform {
-    Macos,
-    Windows,
-}
-
 /// 文件卡片的渲染方式（core `FilesPreviewKind`）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,11 +53,7 @@ pub enum ItemAction {
     PasteAsPath,
     Copy,
     SaveImage,
-    CopyImageText,
     SplitWords,
-    Translate,
-    CopyTranslation,
-    PasteTranslation,
     OpenLink,
     SendEmail,
     RevealInFinder,
@@ -131,7 +119,6 @@ pub struct ListItem {
     pub is_favorite: bool,
     pub is_pinned: bool,
     pub is_sensitive: bool,
-    pub platform: Platform,
     #[serde(default)]
     pub note: Option<Arc<str>>,
     /// UTC 创建时间；时间标签由 UI 按本地时区格式化（附录 D §8 第 4 条）。
@@ -143,10 +130,6 @@ pub struct ListItem {
     /// 来源应用图标（PNG 绝对路径）。
     #[serde(default)]
     pub source_app_icon_path: Option<Arc<str>>,
-    #[serde(default)]
-    pub origin_device_id: Option<Arc<str>>,
-    #[serde(default)]
-    pub origin_device_name: Option<Arc<str>>,
     /// 已存在的缩略图绝对路径；还没生成时为空，由 UI 向数据源要。
     #[serde(default)]
     pub image_thumbnail_path: Option<Arc<str>>,
@@ -165,25 +148,6 @@ pub struct ListItem {
     /// 夹具没有它，视图按同一公式自己预测（[`super::layout::predict_image_box`]）。
     #[serde(skip)]
     pub image_display: Option<ImageBox>,
-    /// 图片识别出了文字（core `ClipboardItemView::has_image_text`）：预览窗给出「图片 / 文字」切换。
-    #[serde(skip)]
-    pub has_image_text: bool,
-    /// 搜索靠图片识别文字命中时的片段（core `ClipboardItemView::image_text_snippet`）。
-    #[serde(skip)]
-    pub image_text_snippet: Option<TextSnippet>,
-    /// 译文开头（core `ClipboardItemView::translation`，最多 512 个字符）：卡片在原文下面显示。
-    #[serde(skip)]
-    pub translation: Option<Arc<str>>,
-    /// 正在翻译（core `ClipboardItemView::translating`）。
-    #[serde(skip)]
-    pub translating: bool,
-}
-
-/// 识别文字里命中关键词的一小段，`matched` 是关键词在 `text` 里的字节范围（可能为空）。
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TextSnippet {
-    pub text: Arc<str>,
-    pub matched: std::ops::Range<usize>,
 }
 
 fn default_true() -> bool {

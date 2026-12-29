@@ -483,7 +483,7 @@ fn drop_stale_duplicates(
 mod tests {
     use chrono::{TimeZone, Utc};
 
-    use super::super::item::{ItemKind, Platform};
+    use super::super::item::ItemKind;
     use super::*;
 
     fn item(id: &str, pinned: bool) -> Arc<ListItem> {
@@ -499,14 +499,11 @@ mod tests {
             is_favorite: false,
             is_pinned: pinned,
             is_sensitive: false,
-            platform: Platform::Windows,
             note: None,
             created_at: Utc.timestamp_opt(0, 0).single().unwrap_or_default(),
             source_app_id: None,
             source_app_name: None,
             source_app_icon_path: None,
-            origin_device_id: None,
-            origin_device_name: None,
             image_thumbnail_path: None,
             file_entries: None,
             files_preview_kind: None,
@@ -514,10 +511,6 @@ mod tests {
             color_preview: None,
             quick_snippets: Vec::new(),
             image_display: None,
-            has_image_text: false,
-            image_text_snippet: None,
-            translation: None,
-            translating: false,
         })
     }
 

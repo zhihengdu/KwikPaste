@@ -79,7 +79,6 @@ fn ecopaste_old_backup_always_merges_history() {
         let local_id = store(&core, text("local history"));
         let local_before = block_on(core.find_item(&local_id)).unwrap().unwrap();
         let settings_before = serde_json::to_value(core.settings()).unwrap();
-        let sync_before = sync_state(&core);
         let sounds_before = fixture.platform.sounds();
         let result = block_on(core.import_history_backup(input(&backup, None), strategy)).unwrap();
         assert_eq!((result.imported_items, result.skipped_items), (4, 1));
@@ -93,7 +92,6 @@ fn ecopaste_old_backup_always_merges_history() {
             serde_json::to_value(block_on(core.find_item(&local_id)).unwrap().unwrap()).unwrap(),
             serde_json::to_value(&local_before).unwrap()
         );
-        assert_eq!(sync_state(&core), sync_before);
         assert_eq!(fixture.platform.sounds(), sounds_before);
 
         let list = block_on(core.list_items(ClipboardItemQuery::default())).unwrap();
@@ -557,24 +555,6 @@ fn contents(core: &Core) -> Vec<String> {
     contents
 }
 
-/// 带同步序号的记录条数与计数器：只有本机复制的记录有序号。
-fn sync_state(core: &Core) -> (i64, i64) {
-    block_on(core.hop({
-        let core = core.clone();
-        async move {
-            let pool = core.0.db.pool().await;
-            let local: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM clipboard_items WHERE sync_seq IS NOT NULL",
-            )
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-            Ok((local, crate::db::sync::sync_counter(&pool).await?))
-        }
-    }))
-    .unwrap()
-}
-
 fn input(path: &Path, password: Option<&str>) -> ImportHistoryBackupInput {
     ImportHistoryBackupInput {
         path: path.to_path_buf(),
@@ -757,7 +737,6 @@ fn plain_export_merges_into_another_instance() {
     assert_eq!(block_on(core.list_groups()).unwrap().len(), 1);
     assert_eq!(core.settings().appearance.theme, Theme::Dark);
     // 合并进来的记录不是这台电脑复制的，没有同步序号，不会补齐给已配对设备。
-    assert_eq!(sync_state(&core), (2, 2));
 
     let events = fixture.take_events();
     assert!(events
@@ -883,14 +862,9 @@ fn encrypted_export_overwrites_another_instance() {
         CoreEvent::SettingsUpdated { delta, .. } if delta.touches("shortcuts")
     )));
 
-    // 覆盖进来的记录都没有同步序号；计数器取两边较大的，不回退。
-    assert_eq!(sync_state(&source.core).1, 3);
-    assert_eq!(sync_state(&core), (0, 3));
-
     // 换上的库照常可写。
     store(&core, text("after overwrite"));
     assert_eq!(contents(&core).len(), 3);
-    assert_eq!(sync_state(&core), (1, 4));
     block_on(core.shutdown()).unwrap();
     block_on(source.core.shutdown()).unwrap();
 }
@@ -1408,7 +1382,6 @@ fn overwrite_settings_write_failure_restores_database_and_resources() {
     let image_path = core.image_origin_path(&image_file).unwrap();
     let before = fs::read(&image_path).unwrap();
     store(&core, text("local history"));
-    let sync_before = sync_state(&core);
     let tmp = fixture
         .paths
         .config_dir()
@@ -1423,7 +1396,6 @@ fn overwrite_settings_write_failure_restores_database_and_resources() {
     assert_eq!(contents(&core), ["local history"]);
     assert_eq!(fs::read(&image_path).unwrap(), before);
     assert!(!core.image_origin_path(&source.image_file).unwrap().exists());
-    assert_eq!(sync_state(&core), sync_before);
     assert_eq!(core.settings().appearance.theme, Theme::Auto);
     assert!(!core.0.watcher_pause.is_paused());
     fs::remove_dir(&tmp).unwrap();
@@ -1621,10 +1593,12 @@ fn partial_backup_strips_ocr_text_while_full_backup_keeps_it() {
                 .await
                 .unwrap();
             if expected == 1 {
-                let lines: Vec<crate::ocr::ImageTextLine> =
-                    serde_json::from_str(&lines.unwrap()).unwrap();
-                assert_eq!(lines[0].text, "private OCR sentinel");
-                assert_eq!(lines[0].quad, [[0., 0.], [1., 0.], [1., 1.], [0., 1.]]);
+                let lines: serde_json::Value = serde_json::from_str(&lines.unwrap()).unwrap();
+                assert_eq!(lines[0]["text"], "private OCR sentinel");
+                assert_eq!(
+                    lines[0]["quad"],
+                    serde_json::json!([[0, 0], [1, 0], [1, 1], [0, 1]])
+                );
             } else {
                 assert!(lines.is_none());
             }

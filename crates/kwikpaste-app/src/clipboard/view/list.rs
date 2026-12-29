@@ -433,19 +433,6 @@ impl ClipboardList {
                     ListUpdate::Cleaned { removed: *removed }
                 }
                 CoreEvent::ClipboardReloaded => ListUpdate::Reloaded,
-                CoreEvent::ExtensionsChanged => {
-                    // 扩展移除后，缓存的文本预览和操作必须立即消失。
-                    list.close_preview(cx);
-                    if let Some(request) = list.model.reload_current_range() {
-                        list.fetch(request, cx);
-                    }
-                    return;
-                }
-                CoreEvent::OcrChanged => ListUpdate::ImageTextChanged,
-                CoreEvent::TranslationChanged { id } => {
-                    list.refresh_preview_translation(id.as_deref(), cx);
-                    ListUpdate::TranslationChanged
-                }
                 _ => return,
             };
             list.on_update(update, cx);
@@ -524,7 +511,9 @@ impl ClipboardList {
                     self.fetch(request, cx);
                 }
             }
-            UpdateAction::Defer { .. } | UpdateAction::Ignore => {}
+            UpdateAction::Ignore => return,
+            UpdateAction::Defer { .. } if !self.visible => return,
+            UpdateAction::Defer { .. } => {}
         }
         cx.notify();
     }
@@ -1933,7 +1922,6 @@ impl Render for ClipboardList {
             a11y: window.is_a11y_active(),
             now: Local::now(),
             reduce_motion: self.reduce_motion(cx),
-            translations: self.settings.extensions.translate.show_on_cards,
         };
 
         let empty = self.model.loaded_initial() && self.model.total() == 0;

@@ -8,10 +8,10 @@ use std::{rc::Rc, sync::Arc, time::Duration};
 
 use chrono::{DateTime, Local};
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, Div, ElementId, HighlightStyle, Image,
-    ImageSource, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
-    RenderImage, SharedString, StatefulInteractiveElement as _, Styled, StyledText, Window, div,
-    img, prelude::FluentBuilder as _, pulsating_between, relative,
+    Animation, AnimationExt as _, AnyElement, App, Div, ElementId, Image, ImageSource,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, RenderImage,
+    SharedString, StatefulInteractiveElement as _, Styled, Window, div, img,
+    prelude::FluentBuilder as _, pulsating_between, relative,
 };
 use kwikpaste_core::clipboard::SnippetKind;
 use kwikpaste_ui::{
@@ -28,13 +28,11 @@ use kwikpaste_ui::{
 use super::effects::Effects;
 use crate::{
     clipboard::model::{
-        item::{
-            FileRow, FilesPreview, ItemKind, ListItem, Platform, SubKind, TextSnippet, TypeKey,
-        },
+        item::{FileRow, FilesPreview, ItemKind, ListItem, SubKind, TypeKey},
         layout::{ImageBox, LayoutSpec, predict_image_box},
         time_label::time_label,
     },
-    i18n::{t, t_args},
+    i18n::t,
 };
 
 /// 骨架脉动的帧率上限（附录 D §2.1：循环动画限 10 fps）。
@@ -53,8 +51,6 @@ pub struct CardEnv {
     pub a11y: bool,
     pub now: DateTime<Local>,
     pub reduce_motion: bool,
-    /// 「在卡片上显示译文」开着（设置 `extensions.translate.showOnCards`）。
-    pub translations: bool,
 }
 
 /// 图片区的状态（缩略图或单图文件）。
@@ -432,13 +428,6 @@ pub struct ImageTarget {
     pub display: ImageBox,
 }
 
-/// 微信输入法扩展收到的记录：来源 id 带 `wetype:` 前缀。
-fn is_wetype_origin(item: &ListItem) -> bool {
-    item.origin_device_id
-        .as_deref()
-        .is_some_and(|id| id.starts_with("wetype:"))
-}
-
 fn meta(
     env: &CardEnv,
     item: &ListItem,
@@ -450,16 +439,6 @@ fn meta(
 ) -> Div {
     let tokens = env.tokens;
     let has_actions = actions.is_some();
-    let key = if is_wetype_origin(item) {
-        "clipboard:origin.fromWeType"
-    } else {
-        "clipboard:origin.fromDevice"
-    };
-    let origin = item
-        .origin_device_name
-        .as_deref()
-        .map(|name| t_args(key, &[("name", name)]));
-
     div()
         .flex()
         .h(space((env.layout.header_height) / 4.))
@@ -476,13 +455,7 @@ fn meta(
                 .gap(space((6.) / 4.))
                 .overflow_hidden()
                 .child(hinted_icon(env, item, hint, app_icon_state))
-                .child(type_tag(env, item.type_key()))
-                .children(origin.map(|origin| {
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .child(SharedString::from(format!("· {origin}")))
-                })),
+                .child(type_tag(env, item.type_key())),
         )
         // 右上角：平时是置顶、敏感标记和时间；悬停时换成快捷动作（置顶动作本身带状态，标记不再重复），
         // 多选时跟复选框。
@@ -595,8 +568,8 @@ pub fn accessibility_name(item: &ListItem, now: &DateTime<Local>) -> SharedStrin
     }
 }
 
-/// 来源应用图标；同步来的记录用设备平台图标；都没有时是快贴的图标（1.x 的顺序）。
-/// 头部行里配 12 px 的小字用 14 px，紧凑密度里和正文并排用 16 px，三种来源同一尺寸。
+/// 没有来源应用图标时回落到快贴图标。
+/// 头部行里配 12 px 的小字用 14 px，紧凑密度里和正文并排用 16 px，两种来源同一尺寸。
 fn app_icon(env: &CardEnv, item: &ListItem, state: Option<Visual>) -> AnyElement {
     let size = if env.layout.header_row {
         space((14.) / 4.)
@@ -616,18 +589,6 @@ fn app_icon(env: &CardEnv, item: &ListItem, state: Option<Visual>) -> AnyElement
                 .flex_none()
                 .into_any_element(),
         };
-    }
-
-    if item.origin_device_id.is_some() {
-        let icon = match item.platform {
-            _ if is_wetype_origin(item) => IconName::Smartphone,
-            Platform::Macos => IconName::Laptop,
-            Platform::Windows => IconName::Monitor,
-        };
-        return div()
-            .flex_none()
-            .child(Icon::new(icon).size(size).color(env.tokens.text.secondary))
-            .into_any_element();
     }
 
     img(ImageSource::Image(logo()))
@@ -661,32 +622,8 @@ fn content(env: &CardEnv, item: &ListItem, index: usize, state: &mut CardState) 
     }
 
     match item.kind {
-        ItemKind::Text => {
-            let body = text_body(env, item, state.on_link.take());
-            match translation_block(env, item) {
-                Some(block) => div()
-                    .flex()
-                    .flex_col()
-                    .gap(space(1.5))
-                    .child(body)
-                    .child(block)
-                    .into_any_element(),
-                None => body,
-            }
-        }
-        ItemKind::Image => {
-            let body = image_body(env, item, index, state.image.take(), state.effects.image);
-            match &item.image_text_snippet {
-                Some(snippet) => div()
-                    .flex()
-                    .flex_col()
-                    .gap(space(1.5))
-                    .child(body)
-                    .child(image_text_line(env, snippet))
-                    .into_any_element(),
-                None => body,
-            }
-        }
+        ItemKind::Text => text_body(env, item, state.on_link.take()),
+        ItemKind::Image => image_body(env, item, index, state.image.take(), state.effects.image),
         ItemKind::Files if item.files_preview_kind == Some(FilesPreview::ImagePreview) => {
             image_body(env, item, index, state.image.take(), state.effects.image)
         }
@@ -758,45 +695,6 @@ fn text_body(env: &CardEnv, item: &ListItem, on_link: Option<LinkHandler>) -> An
         })
         .child(summary)
         .into_any_element()
-}
-
-/// 原文下面的译文：次级文字色，前面一个小图标，最多两行；翻译中时是一行淡色的提示。
-/// 备注盖住正文时走不到这里，所以显示备注的卡片没有译文块。
-fn translation_block(env: &CardEnv, item: &ListItem) -> Option<AnyElement> {
-    if !env.translations {
-        return None;
-    }
-    let tokens = env.tokens;
-    let (text, color) = match &item.translation {
-        Some(text) => (shared(text), tokens.text.secondary),
-        None if item.translating => (t("clipboard:translation.pending"), tokens.text.faint),
-        None => return None,
-    };
-
-    Some(
-        div()
-            .flex()
-            .items_start()
-            .gap(space(1.))
-            .kp_text(TextSize::Sm)
-            .text_color(color)
-            .child(
-                div().flex_none().pt(space((3.) / 4.)).child(
-                    Icon::new(IconName::Languages)
-                        .size(space((14.) / 4.))
-                        .color(tokens.text.muted),
-                ),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .line_clamp(env.layout.text_max_lines.min(2))
-                    .text_ellipsis()
-                    .child(text),
-            )
-            .into_any_element(),
-    )
 }
 
 fn note_annotation(env: &CardEnv, note: &Arc<str>) -> AnyElement {
@@ -924,46 +822,6 @@ fn image_body(
             div().flex().child(skeleton).into_any_element()
         }
     }
-}
-
-/// 搜索靠图片里的文字命中时，缩略图下面的一行命中片段，关键词用强调色标出。
-fn image_text_line(env: &CardEnv, snippet: &TextSnippet) -> AnyElement {
-    let tokens = env.tokens;
-    let text = SharedString::from(snippet.text.clone());
-    let matched = snippet.matched.clone();
-    let highlight = (!matched.is_empty()
-        && matched.end <= text.len()
-        && text.is_char_boundary(matched.start)
-        && text.is_char_boundary(matched.end))
-    .then(|| {
-        (
-            matched,
-            HighlightStyle {
-                color: Some(tokens.accent.text),
-                ..HighlightStyle::default()
-            },
-        )
-    });
-
-    div()
-        .flex()
-        .items_center()
-        .gap(space(1.5))
-        .min_w_0()
-        .kp_text(TextSize::Xs)
-        .text_color(tokens.text.secondary)
-        .child(
-            Icon::new(IconName::ScanText)
-                .size(space(3.))
-                .color(tokens.text.muted),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .child(StyledText::new(text).with_highlights(highlight)),
-        )
-        .into_any_element()
 }
 
 fn files_body(env: &CardEnv, rows: &[FileRow], file_icons: &[Option<Visual>]) -> AnyElement {

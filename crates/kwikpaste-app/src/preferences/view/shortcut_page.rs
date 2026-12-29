@@ -76,9 +76,6 @@ pub(super) fn combo_value<'a>(settings: &'a Settings, id: &str) -> &'a str {
         "shortcuts.pastePlain" => &settings.shortcuts.paste_plain,
         "shortcuts.switchPrevious" => &settings.shortcuts.switch_previous,
         "shortcuts.switchNext" => &settings.shortcuts.switch_next,
-        "shortcuts.screenshot" => &settings.shortcuts.screenshot,
-        "shortcuts.screenshotOcr" => &settings.shortcuts.screenshot_ocr,
-        "shortcuts.screenshotTranslate" => &settings.shortcuts.screenshot_translate,
         _ => "",
     }
 }
@@ -135,11 +132,6 @@ fn user_of(owner: ShortcutOwner) -> ShortcutUser {
         ShortcutOwner::Global("switchPrevious") => ShortcutUser::Global("shortcuts.switchPrevious"),
         ShortcutOwner::Global("switchNext") => ShortcutUser::Global("shortcuts.switchNext"),
         ShortcutOwner::Global("openClipboard") => ShortcutUser::Global("shortcuts.openClipboard"),
-        ShortcutOwner::Global("screenshot") => ShortcutUser::Global("shortcuts.screenshot"),
-        ShortcutOwner::Global("screenshotOcr") => ShortcutUser::Global("shortcuts.screenshotOcr"),
-        ShortcutOwner::Global("screenshotTranslate") => {
-            ShortcutUser::Global("shortcuts.screenshotTranslate")
-        }
         ShortcutOwner::Global(_) => ShortcutUser::QuickPaste,
     }
 }
@@ -262,7 +254,6 @@ const PANEL_GROUPS: [(&str, &[PanelAction]); 4] = [
             PanelAction::NoteSelected,
             PanelAction::EditContent,
             PanelAction::SplitSelected,
-            PanelAction::TranslateSelected,
             PanelAction::OpenSelected,
             PanelAction::DeleteSelected,
             PanelAction::SelectAll,
@@ -292,15 +283,13 @@ const PANEL_GROUPS: [(&str, &[PanelAction]); 4] = [
     ),
 ];
 
-/// 搜索与按键表使用同一组动作和生效中的快捷键，隐藏未启用扩展的动作。
+/// 搜索与按键表使用同一组动作和生效中的快捷键。
 pub(super) fn panel_search_entries(
     settings: &Settings,
-    translate: bool,
 ) -> impl Iterator<Item = (&'static str, gpui::SharedString, Vec<String>)> + '_ {
     PANEL_GROUPS
         .into_iter()
         .flat_map(|(_, actions)| actions.iter().copied())
-        .filter(move |action| translate || *action != PanelAction::TranslateSelected)
         .map(|action| {
             let keys = effective_panel_keys(&settings.shortcuts, action)
                 .iter()
@@ -1409,12 +1398,10 @@ impl Preferences {
     /// 剪贴板窗口内的按键表：两列四组，可改的按键点开录制，改过的可恢复默认，固定键只显示。
     pub(super) fn render_panel_shortcuts(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let tokens = theme::semantic(cx);
-        let translate = crate::core_host::core(cx).is_some_and(|core| core.translate_enabled());
         let columns = [&PANEL_GROUPS[..2], &PANEL_GROUPS[2..]].map(|groups| {
             let sections = groups.iter().map(|(group, actions)| {
                 let rows = actions
                     .iter()
-                    .filter(|action| translate || **action != PanelAction::TranslateSelected)
                     .enumerate()
                     .map(|(index, action)| {
                         let item = self.render_panel_item(*action, index == 0, cx);

@@ -11,9 +11,7 @@ use anyhow::Context as _;
 use async_channel::Receiver;
 use gpui::{App, Global};
 use kwikpaste_core::clipboard::MemoryClipboard;
-use kwikpaste_core::{
-    AppInfo, Core, CoreEvent, CoreOptions, CorePaths, CoreRuntime, sync::LanSyncNetwork,
-};
+use kwikpaste_core::{AppInfo, Core, CoreEvent, CoreOptions, CorePaths, CoreRuntime};
 use kwikpaste_os::services::NativeServices;
 
 /// 运行中的 core 与它的 runtime。作为 GPUI 全局保存，界面经 [`core`] 取用。
@@ -79,24 +77,6 @@ pub fn start() -> anyhow::Result<StartedCore> {
     } else {
         core.set_clipboard_provider(Arc::new(MemoryClipboard::new()));
     }
-    if crate::selftest::enabled(crate::selftest::OCR_DEMO)
-        && let Err(err) = seed_ocr_demo(&core)
-    {
-        return Err(err.context("the OCR demo images could not be stored"));
-    }
-    let lan_network = if crate::selftest::active() {
-        LanSyncNetwork::loopback()
-    } else {
-        LanSyncNetwork::default()
-    };
-    let lan_state = futures::executor::block_on(core.start_lan_sync(lan_network));
-    if core.settings().sync.lan.enabled && !lan_state.running {
-        log::warn!(
-            "LAN sync is enabled but did not start: {}",
-            lan_state.error.as_deref().unwrap_or("unknown error")
-        );
-    }
-    futures::executor::block_on(core.start_remote_sync());
     log::info!(
         "core started: {} {:?}, data in {}",
         identity.identifier,
@@ -111,64 +91,6 @@ pub fn start() -> anyhow::Result<StartedCore> {
         },
         events,
     })
-}
-
-/// `--selftest-ocr-demo`：按采集流程存入 `KP_OCR_DEMO_DIR` 下的 PNG（重复内容会去重），再按
-/// `KP_OCR_DEMO_MODE` 开关识别。
-fn seed_ocr_demo(core: &Core) -> anyhow::Result<()> {
-    use kwikpaste_core::clipboard::{ClipboardPayload, ImagePayload};
-
-    let dir = std::env::var_os("KP_OCR_DEMO_DIR").context("KP_OCR_DEMO_DIR is not set")?;
-    let mut paths: Vec<_> = std::fs::read_dir(dir)?
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.extension().is_some_and(|ext| ext == "png"))
-        .collect();
-    paths.sort();
-    // `KP_OCR_DEMO_MODE=off` 关掉识别；`fresh` 先清掉识别结果再开启，内存对比时让每次都真的识别一遍。
-    let mode = std::env::var("KP_OCR_DEMO_MODE").unwrap_or_default();
-    let enabled = mode != "off";
-    #[cfg(debug_assertions)]
-    if enabled {
-        futures::executor::block_on(core.install_extension_from_dev(
-            "ocr",
-            "0.0.0-dev",
-            kwikpaste_core::extensions::OCR_PROTOCOL,
-        ))?;
-        #[cfg(target_os = "windows")]
-        if let Ok(id) = std::env::var("KP_OCR_DEMO_ENGINE") {
-            anyhow::ensure!(
-                matches!(id.as_str(), "ocr-tiny" | "ocr-small" | "ocr-medium"),
-                "invalid OCR demo tier"
-            );
-            futures::executor::block_on(core.install_extension_from_dev(
-                &id,
-                "0.0.0-dev",
-                kwikpaste_core::extensions::OCR_PROTOCOL,
-            ))?;
-            futures::executor::block_on(
-                core.select_ocr_model(kwikpaste_core::extensions::OcrTarget::History, &id),
-            )?;
-        }
-    }
-    if mode == "fresh" {
-        futures::executor::block_on(core.clear_ocr_data())?;
-    }
-    if core.installed_extensions().contains_key("ocr") {
-        futures::executor::block_on(core.set_extension_enabled("ocr", enabled))?;
-    }
-    for path in paths {
-        let bytes = std::fs::read(&path)?;
-        let (width, height) = image::image_dimensions(&path)?;
-        let payload = ClipboardPayload::Image(ImagePayload {
-            bytes,
-            width,
-            height,
-        });
-        if let Some(item) = core.build_item(&payload)? {
-            futures::executor::block_on(core.store_item(item, None))?;
-        }
-    }
-    Ok(())
 }
 
 impl CoreHost {

@@ -14,12 +14,10 @@ pub mod disk;
 pub mod env;
 pub mod error;
 pub mod events;
-pub mod extensions;
 pub mod feedback;
 pub mod i18n;
 pub mod imaging;
 pub mod legacy;
-pub mod ocr;
 pub mod ops;
 pub mod paths;
 pub mod platform;
@@ -28,13 +26,9 @@ pub mod presenter;
 pub mod readable_export;
 mod root;
 pub mod runtime;
-pub mod screenshot;
 pub mod settings;
-pub mod sync;
 #[cfg(test)]
 mod testing;
-pub mod translate;
-pub mod wetype;
 pub mod window_state;
 
 pub use env::{AppEnv, AppInfo, CoreOptions, APP_IDENTIFIER, APP_NAME};
@@ -44,5 +38,5 @@ pub use paths::{cloud_sync_provider, CorePaths, StorageLocation};
 pub use root::Core;
 pub use runtime::CoreRuntime;
 
-pub use ocr::{OcrStatus, OcrSupport, TextSnippet};
-pub use wetype::{WeTypeDevice, WeTypeState};
+#[cfg(test)]
+mod bench;

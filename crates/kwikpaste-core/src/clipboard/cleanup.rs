@@ -202,7 +202,6 @@ pub(crate) async fn run_now(
     core: &CoreInner,
     expected: Option<History>,
 ) -> Result<Option<CleanupReport>> {
-    let _ocr = core.ocr.suspend().await;
     let _running = core.cleanup.exclusive().await;
     let history = core.settings.snapshot().clipboard.history;
     if expected.as_ref().is_some_and(|base| *base != history) {
@@ -384,7 +383,6 @@ impl CleanupScheduler {
 /// 后台跑一轮到期的清理；失败只记日志，下一轮再试。
 pub(crate) async fn run_due(core: &CoreInner) {
     let scope = core.cleanup.take_due();
-    let _ocr = core.ocr.suspend().await;
     let _running = core.cleanup.exclusive().await;
     let paused = core.settings.cleanup_paused();
 

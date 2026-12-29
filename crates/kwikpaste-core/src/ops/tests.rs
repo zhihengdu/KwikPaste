@@ -368,32 +368,20 @@ fn sync_numbers(core: &Core, id: &str) -> (i64, Option<i64>) {
                     .fetch_one(&pool)
                     .await
                     .unwrap();
-            Ok((crate::db::sync::sync_counter(&pool).await?, seq))
+            Ok((
+                sqlx::query_scalar("SELECT value FROM sync_counter WHERE id = 1")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap(),
+                seq,
+            ))
         }
     }))
     .unwrap()
 }
 
 #[test]
-fn official_wetype_writes_are_recorded_without_a_sync_number() {
-    let fixture = Fixture::new();
-    let core = fixture.start();
-    fixture.platform.set_frontmost(
-        r"C:\Program Files\Tencent\WeType\3.0.3.11\wetype_server.exe",
-        "wetype_server",
-    );
-    let relayed = copy_in(&core, text("sent from the phone")).unwrap();
-    fixture
-        .platform
-        .set_frontmost("C:/Apps/Editor.exe", "Editor");
-    let local = copy_in(&core, text("copied here")).unwrap();
-
-    assert_eq!(sync_numbers(&core, &relayed).1, None);
-    assert_eq!(sync_numbers(&core, &local), (1, Some(1)));
-}
-
-#[test]
-fn one_copy_takes_one_sync_number() {
+fn local_copies_do_not_allocate_sync_numbers() {
     let fixture = Fixture::new();
     let core = fixture.start();
     block_on(core.update_settings(json!({"clipboard": {"feedback": {"copySound": true}}})))
@@ -403,19 +391,18 @@ fn one_copy_takes_one_sync_number() {
     // .NET 的 Clipboard.SetText 这类写法：一次复制，两次剪贴板通知。
     let first = notify_in(&core, text("copied once"), &mut repeats).unwrap();
     assert_eq!(notify_in(&core, text("copied once"), &mut repeats), None);
-    assert_eq!(sync_numbers(&core, &first), (1, Some(1)));
+    assert_eq!(sync_numbers(&core, &first), (0, None));
     assert_eq!(use_count(&core, &first), 1);
     assert_eq!(fixture.platform.sounds(), 1);
 
     let other = notify_in(&core, text("something else"), &mut repeats).unwrap();
-    assert_eq!(sync_numbers(&core, &other), (2, Some(2)));
+    assert_eq!(sync_numbers(&core, &other), (0, None));
 
-    // 中间复制过别的内容，再复制一次是真的再次复制：重新编号。
     assert_eq!(
         notify_in(&core, text("copied once"), &mut repeats),
         Some(first.clone())
     );
-    assert_eq!(sync_numbers(&core, &first), (3, Some(3)));
+    assert_eq!(sync_numbers(&core, &first), (0, None));
     assert_eq!(use_count(&core, &first), 2);
     assert_eq!(fixture.platform.sounds(), 3);
 }

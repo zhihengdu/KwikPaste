@@ -103,8 +103,6 @@
   "menu": {
     "addNote": "Add note",
     "copy": "Copy",
-    "copyImageText": "Copy text in image",
-    "copyTranslation": "Copy translation",
     "delete": "Delete",
     "editContent": "Edit content",
     "editNote": "Edit note",
@@ -115,7 +113,6 @@
     "pasteAsFile": "Paste as file",
     "pasteAsPath": "Paste as path",
     "pasteAsPlainText": "Paste as plain text",
-    "pasteTranslation": "Paste translation",
     "pinItem": "Pin to top",
     "pinToScreen": "Pin to screen",
     "restoreOriginal": "Restore original",
@@ -125,7 +122,6 @@
     "select": "Select multiple",
     "sendEmail": "Send email",
     "splitWords": "Split words",
-    "translate": "Translate",
     "unfavorite": "Unfavorite",
     "unpinItem": "Unpin from top",
     "viewImage": "View full size"
@@ -133,10 +129,6 @@
   "note": {
     "placeholder": "Add a note…",
     "title": "Edit note"
-  },
-  "origin": {
-    "fromDevice": "From {{name}}",
-    "fromWeType": "From WeType · {{name}}"
   },
   "quickActions": {
     "copy": "Copy",
@@ -197,17 +189,7 @@
     "switchCustomGroup": "Switch custom group",
     "title": "Keyboard shortcuts",
     "toggleRange": "Toggle all / favorites",
-    "translateSelected": "Translate selected item",
     "viewItem": "View image / edit text"
-  },
-  "translation": {
-    "pending": "Translating…",
-    "providers": {
-      "google": "Google Translate",
-      "microsoft": "Microsoft Translator",
-      "transmart": "Tencent TranSmart",
-      "volc": "Volcano Translate"
-    }
   },
   "types": {
     "color": "Color",

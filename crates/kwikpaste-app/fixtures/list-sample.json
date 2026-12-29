@@ -350,8 +350,6 @@
       "isPinned": false,
       "isSensitive": false,
       "kind": "text",
-      "originDeviceId": "device-macbook",
-      "originDeviceName": "MacBook Air",
       "platform": "macos",
       "size": 21,
       "summary": "从另一台电脑同步过来的一段文字",

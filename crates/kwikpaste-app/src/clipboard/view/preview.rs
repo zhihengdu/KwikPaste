@@ -22,11 +22,9 @@ use kwikpaste_core::{
     clipboard::{SnippetKind, WordSpan},
     db::models::{ClipboardKind, ClipboardSubKind},
     presenter::{PreviewBlock, PreviewDocument, PreviewInline, is_armored_block},
-    translate::{TranslateFailure, TranslationState, TranslationView},
 };
 use kwikpaste_ui::{
-    Button, Glyph, Icon, IconButtonLook, IconName, KpStyled as _, MenuEntry, MenuItem, MenuTrigger,
-    dismiss_menu, icon_button,
+    Button, Icon, IconName, KpStyled as _, MenuEntry, MenuItem, MenuTrigger, dismiss_menu,
     theme::{self, TextSize, px_rems, radius, space},
 };
 
@@ -41,11 +39,9 @@ use crate::{
             preview::{
                 ARMORED_PADDING_X, FILE_ROW_HEIGHT, HEADER_HEIGHT, RectF, SNIPPET_CHIP_HEIGHT,
                 SNIPPET_CHIP_PADDING_X, SNIPPET_PART_GAP, SNIPPETS_MAX_HEIGHT, SNIPPETS_PADDING_Y,
-                TEXT_PADDING_X, TEXT_ROW_HEIGHT, TRANSLATION_BAR_HEIGHT,
-                TRANSLATION_BODY_MAX_HEIGHT, TRANSLATION_PADDING_BOTTOM, WORDS_BAR_HEIGHT,
-                WordSelection, character_count, format_bytes, utf16_range, wheel_zoom,
+                TEXT_PADDING_X, TEXT_ROW_HEIGHT, WORDS_BAR_HEIGHT, WordSelection, character_count,
+                format_bytes, utf16_range, wheel_zoom,
             },
-            translation::{language_name, provider_name},
         },
         source::{Preview, PreviewPayload, PreviewTextView},
     },
@@ -62,8 +58,6 @@ pub enum PreviewEvent {
     TextView(PreviewTextView),
     /// 选词后（原文或译文）点了复制或粘贴。
     Words { paste: bool },
-    /// 图片记录在「图片」和「图中文字」之间切换。
-    ImageText(ImageTextView),
     /// 点了快捷信息区的一块：只复制这一段。
     Snippet(Arc<str>),
     /// 快捷信息右键菜单里选了粘贴。
@@ -80,45 +74,6 @@ pub enum PreviewEvent {
     Zoom(f64),
     /// 双击了文本记录的正文：打开内容编辑框。
     EditText,
-    /// 点了翻译、重试或重新翻译。
-    Translate,
-    /// 译文区里点了复制。
-    CopyTranslation,
-    /// 译文区里点了粘贴。
-    PasteTranslation,
-}
-
-/// 有识别文字的图片记录正在看的那一面。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImageTextView {
-    Image,
-    Text,
-}
-
-/// 预览窗里和翻译有关的内容：core 给的译文与状态，加上译文按面板宽度折好的行；选词视图里还有
-/// 译文的词区间（UTF-16，同正文的词），为空时译文按纯文本画。
-#[derive(Clone, Debug, PartialEq)]
-pub struct TranslationZone {
-    pub view: TranslationView,
-    pub rows: Vec<Range<usize>>,
-    pub words: Vec<WordSpan>,
-}
-
-impl TranslationZone {
-    pub fn text(&self) -> Option<&str> {
-        self.view
-            .translation
-            .as_ref()
-            .map(|done| done.text.as_str())
-    }
-}
-
-/// 选词选区在哪一段：原文或译文，两边不同时选。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum WordArea {
-    #[default]
-    Original,
-    Translation,
 }
 
 /// 预览窗的内容视图。
@@ -130,14 +85,8 @@ pub struct PreviewPanel {
     text_view: PreviewTextView,
     rows: Rc<Vec<Range<usize>>>,
     selection: WordSelection,
-    selection_area: WordArea,
     /// 图片在面板里的显示尺寸（逻辑像素），由列表按面板尺寸算好。
     image_box: Option<(f32, f32)>,
-    /// 图片有识别文字时的「图片 / 文字」切换；`Text` 时 `preview` 是识别文字的文本预览。
-    image_text: Option<ImageTextView>,
-    /// 这条记录的翻译：可翻译时才有，决定头部的翻译按钮和正文下方的译文区。
-    translation: Option<TranslationZone>,
-    translation_scroll: ScrollHandle,
     /// 快捷信息按类型着色（「快捷信息颜色」设置），列表在 [Self::set] 前更新。
     pub snippet_colors: bool,
     /// 按住修饰键：快捷信息里的链接、邮箱显示成链接，点了打开。列表的数字角标开关时同步。
@@ -167,11 +116,7 @@ impl PreviewPanel {
             text_view: PreviewTextView::default(),
             rows: Rc::default(),
             selection: WordSelection::default(),
-            selection_area: WordArea::default(),
             image_box: None,
-            image_text: None,
-            translation: None,
-            translation_scroll: ScrollHandle::new(),
             snippet_colors: true,
             links: false,
             images,
@@ -190,37 +135,27 @@ impl PreviewPanel {
         rows: Vec<Range<usize>>,
         text_view: PreviewTextView,
         image_box: Option<(f32, f32)>,
-        image_text: Option<ImageTextView>,
-        translation: Option<TranslationZone>,
         cx: &mut Context<Self>,
     ) {
         // 只在首次打开时入场，按住空格连续切换记录时直接替换内容。
         if self.preview.is_none() && preview.is_some() {
             self.entrance = kwikpaste_ui::motion::Entrance::start(cx);
         }
-        let same_item = self.image_text == image_text
-            && matches!(
-                (&self.preview, &preview),
-                (Some(old), Some(new)) if old.payload.id == new.payload.id
-            );
-        let same_translation = self.translation.as_ref().and_then(TranslationZone::text)
-            == translation.as_ref().and_then(TranslationZone::text);
+        let same_item = matches!(
+            (&self.preview, &preview),
+            (Some(old), Some(new)) if old.payload.id == new.payload.id
+        );
         if !same_item {
             self.selection.clear();
             self.scroll.set_offset(point(px(0.), px(0.)));
             self.text_scroll
                 .scroll_to_item(0, gpui::ScrollStrategy::Top);
-            self.translation_scroll.set_offset(point(px(0.), px(0.)));
-        } else if !same_translation && self.selection_area == WordArea::Translation {
-            self.selection.clear();
         }
         self.rows = Rc::new(rows);
         self.missing = preview.is_none();
         self.preview = preview;
         self.text_view = text_view;
         self.image_box = image_box;
-        self.image_text = image_text;
-        self.translation = translation;
         cx.notify();
     }
 
@@ -230,24 +165,12 @@ impl PreviewPanel {
             .map(|preview| preview.payload.id.as_str())
     }
 
-    /// 选词视图里选中的词：在原文还是译文里，序号升序；不在选词视图或没选时为 `None`。
-    pub fn selected_words(&self) -> Option<(WordArea, Vec<usize>)> {
+    /// 返回选词视图中被选中的词序号。
+    pub fn selected_words(&self) -> Option<Vec<usize>> {
         if !self.words_view() || self.selection.selected().is_empty() {
             return None;
         }
-        Some((
-            self.selection_area,
-            self.selection.selected().iter().copied().collect(),
-        ))
-    }
-
-    /// `area` 里选中了几个词。
-    fn picked(&self, area: WordArea) -> usize {
-        if self.selection_area == area {
-            self.selection.selected().len()
-        } else {
-            0
-        }
+        Some(self.selection.selected().iter().copied().collect())
     }
 
     /// 释放图片（预览关上时），关掉开着的快捷信息菜单。
@@ -264,7 +187,6 @@ impl PreviewPanel {
     pub fn forget(&mut self) {
         self.preview = None;
         self.rows = Rc::default();
-        self.translation = None;
     }
 
     fn can_pick_words(&self) -> bool {
@@ -275,206 +197,6 @@ impl PreviewPanel {
 
     fn words_view(&self) -> bool {
         self.text_view == PreviewTextView::Words && self.can_pick_words()
-    }
-
-    /// 可翻译、还没有译文、也不在翻译中或失败：头部给一个翻译按钮。
-    fn can_translate(&self) -> bool {
-        self.translation.as_ref().is_some_and(|zone| {
-            zone.view.translatable
-                && zone.view.translation.is_none()
-                && zone.view.state == TranslationState::Idle
-        })
-    }
-
-    /// 正文下方的译文区：一行工具栏，下面是译文。没有译文、也不在翻译中或失败时没有这一区。
-    fn translation_zone(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let zone = self.translation.as_ref()?;
-        let view = &zone.view;
-        let tokens = theme::semantic(cx);
-        let (label, color) = match (&view.state, &view.translation) {
-            (TranslationState::Idle, None) => return None,
-            (TranslationState::Pending, _) => {
-                (t("preview:translation.pending"), tokens.text.secondary)
-            }
-            (TranslationState::Failed { kind, message }, _) => {
-                let key = match kind {
-                    TranslateFailure::Network => "preview:translation.failed.network",
-                    TranslateFailure::Auth => "preview:translation.failed.auth",
-                    TranslateFailure::RateLimited => "preview:translation.failed.rateLimited",
-                    TranslateFailure::Unsupported => "preview:translation.failed.unsupported",
-                    TranslateFailure::Other => "preview:translation.failed.other",
-                };
-                // 服务返回的原始正文可能带换行，标签只有一行。
-                let message = message.split_whitespace().collect::<Vec<_>>().join(" ");
-                (
-                    t_args(key, &[("message", &message)]),
-                    tokens.status.danger.solid,
-                )
-            }
-            (TranslationState::Idle, Some(done)) => {
-                let provider = provider_name(&done.provider);
-                let to = language_name(&done.target_lang);
-                let label = match &done.source_lang {
-                    Some(from) => t_args(
-                        "preview:translation.source",
-                        &[
-                            ("provider", &provider),
-                            ("from", language_name(from)),
-                            ("to", to),
-                        ],
-                    ),
-                    None => t_args(
-                        "preview:translation.sourceUnknown",
-                        &[("provider", &provider), ("to", to)],
-                    ),
-                };
-                (label, tokens.text.secondary)
-            }
-        };
-        let pending = view.state == TranslationState::Pending;
-        let failed = matches!(view.state, TranslationState::Failed { .. });
-        let words = self.words_view() && !zone.words.is_empty();
-        let picked = self.picked(WordArea::Translation);
-        let label = if picked > 0 {
-            t_count(
-                "preview:words.selected",
-                i64::try_from(picked).unwrap_or(i64::MAX),
-                &[],
-            )
-        } else {
-            label
-        };
-        let button = |id: &'static str, key: &str, event: PreviewEvent, cx: &mut Context<Self>| {
-            Button::new(id, t(key))
-                .small()
-                .ghost()
-                .on_click(cx.listener(move |_, _, _, cx| cx.emit(event.clone())))
-        };
-
-        let bar = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(space(1.))
-            .h(space((TRANSLATION_BAR_HEIGHT as f32) / 4.))
-            .pr(space((12.) / 4.))
-            .pl(space((TEXT_PADDING_X as f32) / 4.))
-            .child(
-                Icon::new(IconName::Languages)
-                    .size(space((14.) / 4.))
-                    .color(tokens.text.muted),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .kp_text(TextSize::Xs)
-                    .text_color(color)
-                    .child(label),
-            )
-            // 选了译文里的词：和选词栏一样清除、复制、粘贴选中的词。
-            .when(picked > 0, |bar| {
-                bar.child(
-                    Button::new("preview-translation-words-clear", t("preview:words.clear"))
-                        .small()
-                        .ghost()
-                        .on_click(cx.listener(|panel, _, _, cx| {
-                            panel.selection.clear();
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    Button::new("preview-translation-words-copy", t("preview:words.copy"))
-                        .small()
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            cx.emit(PreviewEvent::Words { paste: false });
-                        })),
-                )
-                .child(
-                    Button::new("preview-translation-words-paste", t("preview:words.paste"))
-                        .small()
-                        .primary()
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            cx.emit(PreviewEvent::Words { paste: true });
-                        })),
-                )
-            })
-            .when(picked == 0 && view.translation.is_some(), |bar| {
-                bar.child(button(
-                    "preview-translation-copy",
-                    "preview:translation.copy",
-                    PreviewEvent::CopyTranslation,
-                    cx,
-                ))
-                .child(button(
-                    "preview-translation-paste",
-                    "preview:translation.paste",
-                    PreviewEvent::PasteTranslation,
-                    cx,
-                ))
-            })
-            .when(picked == 0 && !pending, |bar| {
-                bar.child(button(
-                    "preview-translation-again",
-                    if failed {
-                        "preview:translation.retry"
-                    } else {
-                        "preview:translation.retranslate"
-                    },
-                    PreviewEvent::Translate,
-                    cx,
-                ))
-            });
-
-        // 和纯文本视图一样按预先折好的行画（每行固定行高、不再自动折行），选词视图里画成词块；
-        // 高度与 `translation_height` 算的一致。
-        let body = view.translation.as_ref().map(|done| {
-            let text = done.text.as_str();
-            let body = div()
-                .id("preview-translation-body")
-                .flex_none()
-                .max_h(space((TRANSLATION_BODY_MAX_HEIGHT as f32) / 4.))
-                .overflow_y_scroll()
-                .track_scroll(&self.translation_scroll)
-                .pb(space((TRANSLATION_PADDING_BOTTOM as f32) / 4.));
-            if words {
-                return body.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .content_start()
-                        .gap(space(1.))
-                        .px(space((TEXT_PADDING_X as f32) / 4.))
-                        .children(self.word_chips(WordArea::Translation, text, &zone.words, cx)),
-                );
-            }
-            body.children(zone.rows.iter().map(|row| {
-                let line = text
-                    .get(row.clone())
-                    .filter(|line| !line.is_empty())
-                    .unwrap_or(" ");
-                div()
-                    .h(space((TEXT_ROW_HEIGHT as f32) / 4.))
-                    .px(space((TEXT_PADDING_X as f32) / 4.))
-                    .kp_text(TextSize::Sm)
-                    .line_height(space((TEXT_ROW_HEIGHT as f32) / 4.))
-                    .whitespace_nowrap()
-                    .child(SharedString::from(line.to_owned()))
-            }))
-        });
-
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .flex_none()
-                .border_t_1()
-                .border_color(tokens.border.divider)
-                .child(bar)
-                .children(body)
-                .into_any_element(),
-        )
     }
 
     fn header(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -511,11 +233,7 @@ impl PreviewPanel {
                 ),
                 ClipboardKind::Image => (t("preview:title.image"), image_meta(payload)),
                 ClipboardKind::Text => {
-                    let title = if self.image_text == Some(ImageTextView::Text) {
-                        t("preview:title.imageText")
-                    } else {
-                        t("preview:title.text")
-                    };
+                    let title = t("preview:title.text");
                     let count = character_count(payload.text.as_deref().unwrap_or_default());
                     (title, t_count("preview:meta.characters", count, &[]))
                 }
@@ -560,38 +278,14 @@ impl PreviewPanel {
                         .flex_none()
                         .items_center()
                         .gap(space((8.) / 4.))
-                        .when(self.can_translate(), |row| {
-                            row.child(
-                                icon_button(
-                                    cx,
-                                    "preview-translate",
-                                    Glyph::Icon(IconName::Languages),
-                                    t("preview:translation.translate"),
-                                    None,
-                                    IconButtonLook::Text,
-                                )
-                                .on_click(cx.listener(
-                                    |_, _, _, cx| {
-                                        cx.emit(PreviewEvent::Translate);
-                                    },
-                                )),
-                            )
-                        })
-                        .when_some(self.image_text, |row, current| {
-                            row.child(self.image_text_switch(current, cx))
-                        })
                         .when(self.can_pick_words(), |row| row.child(self.view_switch(cx)))
-                        // 有「图片 / 文字」切换时它已经说明了类型，不再放类型标签。
-                        .when(self.image_text.is_none(), |row| {
-                            // 纯文字：带底色的块挤在分段控件旁边，看起来像第三个可点的选项。
-                            row.child(
-                                div()
-                                    .flex_none()
-                                    .kp_text(TextSize::Xs)
-                                    .text_color(tokens.text.muted)
-                                    .child(t(type_key(payload.kind, payload.sub_kind))),
-                            )
-                        }),
+                        .child(
+                            div()
+                                .flex_none()
+                                .kp_text(TextSize::Xs)
+                                .text_color(tokens.text.muted)
+                                .child(t(type_key(payload.kind, payload.sub_kind))),
+                        ),
                 )
             })
             .into_any_element()
@@ -616,26 +310,6 @@ impl PreviewPanel {
             [
                 segment(PreviewTextView::Plain, "preview:view.plain", cx),
                 segment(PreviewTextView::Words, "preview:view.words", cx),
-            ],
-            cx,
-        )
-    }
-
-    /// 「图片 / 文字」切换：列表按选中的一面重新取内容、重排预览窗。
-    fn image_text_switch(&self, current: ImageTextView, cx: &mut Context<Self>) -> AnyElement {
-        let segment = |view: ImageTextView, key: &str, cx: &mut Context<Self>| {
-            segment(key, current == view, cx).on_click(cx.listener(move |panel, _, _, cx| {
-                if panel.image_text != Some(view) {
-                    panel.selection.clear();
-                    cx.emit(PreviewEvent::ImageText(view));
-                }
-            }))
-        };
-
-        segmented(
-            [
-                segment(ImageTextView::Image, "preview:view.image", cx),
-                segment(ImageTextView::Text, "preview:view.text", cx),
             ],
             cx,
         )
@@ -869,12 +543,10 @@ impl PreviewPanel {
         .py(space((16.) / 4.));
 
         let link = match preview.payload.sub_kind {
-            _ if self.image_text.is_some() => None,
             Some(ClipboardSubKind::Url) => Some(OpenTarget::Link),
             Some(ClipboardSubKind::Email) => Some(OpenTarget::Email),
             _ => None,
         };
-        let editable = self.image_text.is_none();
         let list = div()
             .id("preview-text-body")
             .flex()
@@ -887,8 +559,7 @@ impl PreviewPanel {
                     .cursor_pointer()
                     .text_color(theme::semantic(cx).text.link)
                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(PreviewEvent::Open(target)))),
-                None if editable => body.on_click(cx.listener(edit_on_double_click)),
-                None => body,
+                None => body.on_click(cx.listener(edit_on_double_click)),
             });
 
         div()
@@ -1028,20 +699,15 @@ impl PreviewPanel {
         )
     }
 
-    /// 一段文字的词块：隔着换行的另起一行，按下、拖过选词。`area` 分开原文和译文：按下另一段的词
-    /// 先清掉这一段的选区。
+    /// 隔着换行的词块另起一行，按下、拖过选词。
     fn word_chips(
         &self,
-        area: WordArea,
         text: &str,
         spans: &[WordSpan],
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let tokens = theme::semantic(cx);
-        let id = match area {
-            WordArea::Original => "preview-word",
-            WordArea::Translation => "preview-translation-word",
-        };
+        let id = "preview-word";
         let mut chips: Vec<AnyElement> = Vec::with_capacity(spans.len() + 8);
         let mut previous_end = 0;
 
@@ -1052,7 +718,7 @@ impl PreviewPanel {
                 chips.push(div().w_full().h(px(0.)).into_any_element());
             }
             previous_end = range.end;
-            let selected = self.selection_area == area && self.selection.is_selected(index);
+            let selected = self.selection.is_selected(index);
             let word = SharedString::from(text.get(range).unwrap_or_default().to_owned());
 
             chips.push(
@@ -1078,17 +744,12 @@ impl PreviewPanel {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |panel, _: &MouseDownEvent, _, cx| {
-                            if panel.selection_area != area {
-                                panel.selection.clear();
-                                panel.selection_area = area;
-                            }
                             panel.selection.press(index);
                             cx.notify();
                         }),
                     )
                     .on_mouse_move(cx.listener(move |panel, event: &MouseMoveEvent, _, cx| {
                         if event.pressed_button == Some(MouseButton::Left)
-                            && panel.selection_area == area
                             && panel.selection.dragging()
                         {
                             panel.selection.extend(index);
@@ -1106,8 +767,8 @@ impl PreviewPanel {
         let tokens = theme::semantic(cx);
         let payload = &preview.payload;
         let text = payload.text.as_deref().unwrap_or_default();
-        let chips = self.word_chips(WordArea::Original, text, &payload.words, cx);
-        let count = self.picked(WordArea::Original);
+        let chips = self.word_chips(text, &payload.words, cx);
+        let count = self.selection.selected().len();
         div()
             .flex()
             .flex_col()
@@ -1597,7 +1258,6 @@ impl Render for PreviewPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = theme::semantic(cx);
         let content = self.content(window, cx);
-        let translation = self.translation_zone(cx);
         let panel = cx.entity().downgrade();
 
         let [_, progress] = self.entrance.sample(window, cx);
@@ -1629,7 +1289,6 @@ impl Render for PreviewPanel {
                     })
                     .child(content),
             )
-            .children(translation)
             .child(pointer_tracker(panel))
     }
 }

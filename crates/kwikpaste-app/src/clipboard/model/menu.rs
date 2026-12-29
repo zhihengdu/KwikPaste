@@ -15,11 +15,7 @@ pub enum MenuAction {
     ViewImage,
     PinToScreen,
     SaveImage,
-    CopyImageText,
     SplitWords,
-    Translate,
-    CopyTranslation,
-    PasteTranslation,
     OpenLink,
     SendEmail,
     RevealInFinder,
@@ -45,11 +41,7 @@ const GROUPS: [&[MenuAction]; 4] = [
         MenuAction::ViewImage,
         MenuAction::PinToScreen,
         MenuAction::SaveImage,
-        MenuAction::CopyImageText,
         MenuAction::SplitWords,
-        MenuAction::Translate,
-        MenuAction::CopyTranslation,
-        MenuAction::PasteTranslation,
     ],
     &[
         MenuAction::OpenLink,
@@ -77,11 +69,7 @@ impl MenuAction {
             Self::PasteAsPath => ItemAction::PasteAsPath,
             Self::Copy => ItemAction::Copy,
             Self::SaveImage => ItemAction::SaveImage,
-            Self::CopyImageText => ItemAction::CopyImageText,
             Self::SplitWords => ItemAction::SplitWords,
-            Self::Translate => ItemAction::Translate,
-            Self::CopyTranslation => ItemAction::CopyTranslation,
-            Self::PasteTranslation => ItemAction::PasteTranslation,
             Self::OpenLink => ItemAction::OpenLink,
             Self::SendEmail => ItemAction::SendEmail,
             Self::RevealInFinder => ItemAction::RevealInFinder,
@@ -110,7 +98,6 @@ impl MenuAction {
             Self::PasteAsPlainText | Self::PasteAsPath => PanelAction::PasteSelectedPlain,
             Self::Copy => PanelAction::CopySelected,
             Self::SplitWords => PanelAction::SplitSelected,
-            Self::Translate => PanelAction::TranslateSelected,
             Self::OpenLink | Self::SendEmail | Self::RevealInFinder | Self::RevealInExplorer => {
                 PanelAction::OpenSelected
             }
@@ -123,9 +110,6 @@ impl MenuAction {
             Self::PasteImageAsFile
             | Self::PinToScreen
             | Self::SaveImage
-            | Self::CopyImageText
-            | Self::CopyTranslation
-            | Self::PasteTranslation
             | Self::MoveToGroup
             | Self::RestoreOriginal
             | Self::Select => {
@@ -146,11 +130,7 @@ impl MenuAction {
             Self::ViewImage => "clipboard:menu.viewImage",
             Self::PinToScreen => "clipboard:menu.pinToScreen",
             Self::SaveImage => "clipboard:menu.saveImage",
-            Self::CopyImageText => "clipboard:menu.copyImageText",
             Self::SplitWords => "clipboard:menu.splitWords",
-            Self::Translate => "clipboard:menu.translate",
-            Self::CopyTranslation => "clipboard:menu.copyTranslation",
-            Self::PasteTranslation => "clipboard:menu.pasteTranslation",
             Self::OpenLink => "clipboard:menu.openLink",
             Self::SendEmail => "clipboard:menu.sendEmail",
             Self::RevealInFinder => "clipboard:menu.revealInFinder",
@@ -323,48 +303,6 @@ mod tests {
                 MenuAction::PinToScreen,
                 MenuAction::SaveImage
             ]]
-        );
-    }
-
-    #[test]
-    fn translation_actions_close_the_first_group() {
-        let item = with_actions(&[
-            ItemAction::Paste,
-            ItemAction::Copy,
-            ItemAction::SplitWords,
-            ItemAction::Translate,
-        ]);
-        assert_eq!(
-            menu_groups(&item, true, false)[0],
-            vec![
-                MenuAction::Paste,
-                MenuAction::Copy,
-                MenuAction::PinToScreen,
-                MenuAction::SplitWords,
-                MenuAction::Translate
-            ]
-        );
-        let item = with_actions(&[
-            ItemAction::Paste,
-            ItemAction::SplitWords,
-            ItemAction::CopyTranslation,
-            ItemAction::PasteTranslation,
-        ]);
-        assert_eq!(
-            menu_groups(&item, true, false)[0],
-            vec![
-                MenuAction::Paste,
-                MenuAction::PinToScreen,
-                MenuAction::SplitWords,
-                MenuAction::CopyTranslation,
-                MenuAction::PasteTranslation
-            ]
-        );
-        assert_eq!(
-            MenuAction::Translate
-                .accelerator(&kwikpaste_core::settings::Shortcuts::default())
-                .as_deref(),
-            Some("secondary-l")
         );
     }
 

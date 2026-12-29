@@ -10,9 +10,8 @@ use serde::Serialize;
 use sqlx::SqlitePool;
 
 use crate::clipboard::{
-    self, build_item_with_settings, materialize_source, resolve_fragment, select_words,
-    split_words, validate_image_file_name, ClipboardFragment, ClipboardPayload, ClipboardReader,
-    WordSplit,
+    self, build_item_with_settings, materialize_source, resolve_fragment, split_words,
+    validate_image_file_name, ClipboardFragment, ClipboardPayload, ClipboardReader, WordSplit,
 };
 use crate::db::items::{
     clear_items, delete_item, delete_items, find_item_by_id, find_item_id_at,
@@ -32,7 +31,6 @@ use crate::i18n::commands::{label, Key};
 use crate::presenter::ClipboardItemView;
 use crate::root::{Core, CoreInner};
 use crate::settings::Content;
-use crate::sync::remote::{self, MetaChange};
 
 /// 复制写回后的结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -373,7 +371,6 @@ fn image_origin_path(images: &clipboard::ImageStore, file_name: &str) -> Result<
 
 /// 删除一条记录，图片记录连带删除原图与缩略图（删文件失败只记日志）。远程同步收到的删除也走这里。
 pub(crate) async fn delete_one(core: &CoreInner, id: &str) -> Result<()> {
-    let _ocr = core.ocr.suspend().await;
     let _exclusive = core.cleanup.exclusive().await;
     let pool = core.db.pool().await;
     if let Some(file_name) = delete_item(&pool, id).await? {
@@ -418,36 +415,6 @@ async fn load_fragment_text(
 ) -> Result<(ClipboardKind, String)> {
     let item = find_required(pool, id).await?;
     let text = match fragment {
-        ClipboardFragment::ImageWords { .. } | ClipboardFragment::ImageTextRange { .. }
-            if item.kind == ClipboardKind::Image && core.extensions.resolve("ocr").is_some() =>
-        {
-            let recognized: Option<String> = sqlx::query_scalar(
-                "SELECT text FROM image_texts WHERE item_id = ? AND status = 'done'",
-            )
-            .bind(id)
-            .fetch_optional(pool)
-            .await
-            .map_err(anyhow::Error::from)?;
-            recognized.and_then(|text| match fragment {
-                ClipboardFragment::ImageWords { indices } => select_words(&text, indices),
-                ClipboardFragment::ImageTextRange { start, end } => {
-                    if start >= end || *end > text.chars().count() {
-                        return None;
-                    }
-                    Some(text.chars().skip(*start).take(end - start).collect())
-                }
-                _ => None,
-            })
-        }
-        ClipboardFragment::TranslationWords { indices }
-            if crate::translate::eligible(&item)
-                && core.extensions.resolve("translate").is_some() =>
-        {
-            crate::translate::load(pool, id, &item.content_hash)
-                .await
-                .map_err(anyhow::Error::from)?
-                .and_then(|translation| select_words(&translation.text, indices))
-        }
         ClipboardFragment::ImageQrCode => {
             let path = original_image_path(core, &item)?;
             let codes = tokio::task::spawn_blocking(move || clipboard::qr::decode_qr_codes(&path))
@@ -479,12 +446,11 @@ impl Core {
     pub async fn merge_selection(
         &self,
         ids: Vec<String>,
-        mut query: ClipboardItemQuery,
+        query: ClipboardItemQuery,
     ) -> Result<Option<MergedSelection>> {
         let core = self.clone();
         self.hop(async move {
             let pool = core.0.db.pool().await;
-            query.ocr_enabled = core.ocr_enabled();
             let merged = merge_selection(&core.0, &pool, ids, &query).await?;
             Ok(merged.map(|(_, merged)| merged))
         })
@@ -498,14 +464,13 @@ impl Core {
     pub async fn copy_selection(
         &self,
         ids: Vec<String>,
-        mut query: ClipboardItemQuery,
+        query: ClipboardItemQuery,
         plain: bool,
         pasting: bool,
     ) -> Result<Option<CopyOutcome>> {
         let core = self.clone();
         self.hop(async move {
             let pool = core.0.db.pool().await;
-            query.ocr_enabled = core.ocr_enabled();
             let Some((items, merged)) = merge_selection(&core.0, &pool, ids, &query).await? else {
                 return Ok(None);
             };
@@ -548,35 +513,6 @@ impl Core {
             mark_item_reused_if_enabled(&core.0, &pool, &id, item.kind).await?;
             Ok(CopyOutcome {
                 hide_window: content.copy_then_hide_window,
-            })
-        })
-        .await
-    }
-
-    /// 将图片识别结果按普通文本复制规则写回；识别写入本身不计复用，用户复制才计。
-    pub async fn copy_image_text(&self, id: &str) -> Result<CopyOutcome> {
-        let core = self.clone();
-        let id = id.to_owned();
-        self.hop(async move {
-            let settings = core.settings().clipboard;
-            if !core.ocr_enabled() {
-                return Err(AppError::Clipboard(
-                    "image text recognition is disabled".into(),
-                ));
-            }
-            let pool = core.0.db.pool().await;
-            let item = find_required(&pool, &id).await?;
-            if item.kind != ClipboardKind::Image {
-                return Err(AppError::Clipboard("not an image item".into()));
-            }
-            let text = core
-                .image_text(&id)
-                .await?
-                .filter(|text| !text.is_empty())
-                .ok_or_else(|| AppError::Clipboard("no recognized image text".into()))?;
-            write_recognized_text(&core.0, &text)?;
-            Ok(CopyOutcome {
-                hide_window: settings.content.copy_then_hide_window,
             })
         })
         .await
@@ -890,10 +826,6 @@ impl Core {
         self.hop(async move {
             let pool = core.0.db.pool().await;
             let favorite = toggle_item_favorite(&pool, &id).await?;
-            if favorite {
-                crate::sync::on_selected(&core.0, &pool, &id).await;
-            }
-            remote::meta_changed(&core.0, &pool, &id, MetaChange::Favorite(favorite)).await;
             Ok(favorite)
         })
         .await
@@ -906,7 +838,6 @@ impl Core {
         self.hop(async move {
             let pool = core.0.db.pool().await;
             let pinned = toggle_item_pinned(&pool, &id).await?;
-            remote::meta_changed(&core.0, &pool, &id, MetaChange::Pinned(pinned)).await;
             Ok(pinned)
         })
         .await
@@ -940,12 +871,8 @@ impl Core {
             let mut auto_favorited = false;
             if normalized.is_some() && core.0.settings.snapshot().clipboard.content.auto_favorite {
                 mark_item_favorite(&pool, &id).await?;
-                crate::sync::on_selected(&core.0, &pool, &id).await;
-                remote::meta_changed(&core.0, &pool, &id, MetaChange::Favorite(true)).await;
                 auto_favorited = true;
             }
-            let change = MetaChange::Note(normalized.map(str::to_owned));
-            remote::meta_changed(&core.0, &pool, &id, change).await;
             Ok(UpdateNoteResult {
                 note: normalized.map(str::to_owned),
                 auto_favorited,
@@ -1014,7 +941,6 @@ impl Core {
             }
 
             update_item_group(&pool, &id, Some(&group_id)).await?;
-            crate::sync::on_selected(&core.0, &pool, &id).await;
             Ok(())
         })
         .await
@@ -1029,19 +955,11 @@ impl Core {
     }
 
     /// 删除一条记录；图片记录连带删除原图与缩略图（删文件失败只记日志）。不发事件。
-    /// 同步全部历史时，这次删除也同步给远程同步组。
     pub async fn delete_item(&self, id: &str) -> Result<()> {
         let core = self.clone();
         let id = id.to_owned();
         self.hop(async move {
-            let item_key = if remote::tracks_meta(&core.0) {
-                let remote = core.settings().sync.remote;
-                crate::db::remote::shareable_key(&core.0.db.pool().await, &id, &remote).await?
-            } else {
-                None
-            };
             delete_one(&core.0, &id).await?;
-            remote::item_deleted(&core.0, item_key).await;
             Ok(())
         })
         .await
@@ -1057,7 +975,6 @@ impl Core {
     ) -> Result<u64> {
         let core = self.clone();
         self.hop(async move {
-            let _ocr = core.0.ocr.suspend().await;
             let _exclusive = core.0.cleanup.exclusive().await;
             let pool = core.0.db.pool().await;
             let outcome = delete_items(&pool, &ids, delete_favorites, delete_pinned).await?;
@@ -1076,7 +993,6 @@ impl Core {
     pub async fn clear_items(&self, delete_favorites: bool, delete_pinned: bool) -> Result<u64> {
         let core = self.clone();
         self.hop(async move {
-            let _ocr = core.0.ocr.suspend().await;
             let _exclusive = core.0.cleanup.exclusive().await;
             let pool = core.0.db.pool().await;
             let outcome = clear_items(&pool, delete_favorites, delete_pinned).await?;
@@ -1099,7 +1015,6 @@ impl Core {
     pub async fn clear_items_in_scope(&self, scope: ClearScope) -> Result<u64> {
         let core = self.clone();
         self.hop(async move {
-            let _ocr = core.0.ocr.suspend().await;
             let _exclusive = core.0.cleanup.exclusive().await;
             let pool = core.0.db.pool().await;
             let outcome = clear_scope(&pool, &scope).await?;
@@ -1112,12 +1027,8 @@ impl Core {
     /// 全选 / 区间选择用：按列表同款过滤与排序返回全部匹配记录的 id 与收藏 / 置顶标记。
     pub async fn list_item_refs(&self, query: ClipboardItemQuery) -> Result<Vec<ClipboardItemRef>> {
         let core = self.clone();
-        self.hop(async move {
-            let mut query = query;
-            query.ocr_enabled = core.ocr_enabled();
-            list_item_refs(&core.0.db.pool().await, &query).await
-        })
-        .await
+        self.hop(async move { list_item_refs(&core.0.db.pool().await, &query).await })
+            .await
     }
 
     /// 「打开链接」/「发送邮件」的目标；内容为空时返回 `None`。宿主用系统默认浏览器 / 邮件客户端打开。

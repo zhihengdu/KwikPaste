@@ -189,11 +189,6 @@ fn collect(
         .as_ref()
         .zip(serde_json::to_value(Settings::default()).ok().as_ref())
         .map(|(current, default)| settings_changed(current, default));
-    let extensions: Vec<_> = core
-        .installed_extensions()
-        .into_iter()
-        .map(|(id, ext)| json!({"id":id,"version":ext.version}))
-        .collect();
     let mut diagnostics = json!({
         "app": {"version":app.version,"official":app.official,"portable":paths.is_portable(),"environment":paths.env().dir_name(),
             "dataDir":paths.app_data_dir().ok(),"logDir":paths.log_dir(),"uptimeSeconds":STARTED.get().map(|start| start.elapsed().as_secs())},
@@ -204,7 +199,7 @@ fn collect(
         "foreground":{"exe":os.foreground_exe,"privilege":os.foreground_privilege},
         "clipboard":{"watcherRunning":watcher_running,"paused":watcher_paused,"itemCount":item_count,
             "databaseBytes":kwikpaste_core::db::path::db_path(paths).ok().and_then(|path| std::fs::metadata(path).ok()).map(|meta| meta.len())},
-        "extensions":extensions,"settingsChanged":changed,
+        "settingsChanged":changed,
         "quickPaste":settings.shortcuts.quick_paste,"doubleTapSide":settings.shortcuts.double_tap.side
     });
     #[cfg(target_os = "windows")]

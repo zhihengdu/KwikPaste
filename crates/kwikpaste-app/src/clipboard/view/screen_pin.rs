@@ -35,7 +35,6 @@ use crate::{
         model::viewer::{decode_size, decoded_fits},
         source::{ClipboardSource, ImageSave},
     },
-    core_host,
     i18n::t,
 };
 
@@ -105,31 +104,10 @@ pub fn open_text(
         let pinned = async {
             let spot = native::spot().ok_or_else(|| anyhow::anyhow!("no screen to pin on"))?;
             let text = Pending::Text(pin_text(&text.await?));
-            open_window(text, spot, Some((id, host)), cx)
+            open_window(text, spot, (id, host), cx)
         };
         if let Err(err) = pinned.await {
             log::warn!("could not pin the text to the screen: {err:#}");
-        }
-    })
-    .detach();
-}
-
-/// 把一张 PNG 钉到屏幕上（截图扩展送来的图，不在历史里）；`original` 是译图对应的原图，
-/// 有它时悬停条多一个「原文 / 译文」切换。
-pub fn open_png(image: Arc<[u8]>, original: Option<Arc<[u8]>>, cx: &mut App) {
-    cx.spawn(async move |cx| {
-        let pinned = async {
-            let spot = native::spot().ok_or_else(|| anyhow::anyhow!("no screen to pin on"))?;
-            let (shown, other) = cx
-                .background_executor()
-                .spawn(async move {
-                    anyhow::Ok((Pic::decode(image)?, original.map(Pic::decode).transpose()?))
-                })
-                .await?;
-            open_window(Pending::Png { shown, other }, spot, None, cx)
-        };
-        if let Err(err) = pinned.await {
-            log::warn!("could not pin the screenshot to the screen: {err:#}");
         }
     })
     .detach();
@@ -167,7 +145,7 @@ async fn pin_image(
             bitmap,
         },
         spot,
-        Some((id, host)),
+        (id, host),
         cx,
     )
 }
@@ -180,17 +158,13 @@ enum Pending {
         bitmap: Bitmap,
     },
     Text(SharedString),
-    Png {
-        shown: Pic,
-        other: Option<Pic>,
-    },
 }
 
 /// 建好隐藏的窗口、排好内容，再以光标为中心不激活地显示。
 fn open_window(
     pending: Pending,
     spot: Spot,
-    host: Option<(Arc<str>, Rc<dyn ItemHost>)>,
+    host: (Arc<str>, Rc<dyn ItemHost>),
     cx: &mut AsyncApp,
 ) -> anyhow::Result<()> {
     let (native, pixels) = cx.update(
@@ -229,17 +203,6 @@ fn open_window(
                         },
                         pixels,
                     ),
-                    Pending::Png { shown, other } => {
-                        let pixels = shown.pixels;
-                        (
-                            Content::Png {
-                                shown,
-                                other,
-                                original_shown: false,
-                            },
-                            pixels,
-                        )
-                    }
                     Pending::Text(text) => {
                         let layout = text_layout(&text, &spot, window, cx);
                         let device =
@@ -280,29 +243,6 @@ struct Bitmap {
     decoded: (u32, u32),
 }
 
-/// 一张解码好的 PNG：原始字节留着给复制用。
-struct Pic {
-    png: Arc<[u8]>,
-    image: Arc<RenderImage>,
-    pixels: (u32, u32),
-}
-
-impl Pic {
-    fn decode(png: Arc<[u8]>) -> anyhow::Result<Self> {
-        let mut pixels =
-            image::load_from_memory_with_format(&png, image::ImageFormat::Png)?.into_rgba8();
-        for pixel in pixels.pixels_mut() {
-            pixel.0.swap(0, 2);
-        }
-        let size = pixels.dimensions();
-        Ok(Self {
-            png,
-            image: Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])),
-            pixels: size,
-        })
-    }
-}
-
 /// 打开时按 1 倍排好的文字（逻辑像素）；缩放时各项一起乘倍数。
 #[derive(Clone, Debug)]
 struct TextLayout {
@@ -329,17 +269,11 @@ enum Content {
         text: SharedString,
         layout: TextLayout,
     },
-    /// 截图扩展送来的图：`other` 是可切换的另一张（译图对应的原图）。
-    Png {
-        shown: Pic,
-        other: Option<Pic>,
-        original_shown: bool,
-    },
 }
 
 struct ScreenPin {
-    /// 来自历史记录的贴图：记录 id 和宿主，复制时用；截图扩展送来的图没有。
-    host: Option<(Arc<str>, Rc<dyn ItemHost>)>,
+    /// 来自历史记录的贴图：记录 id 和宿主，复制时用。
+    host: (Arc<str>, Rc<dyn ItemHost>),
     /// 1 倍时的设备像素尺寸：图片是原图像素，文字是排好的窗口。
     pixels: (u32, u32),
     content: Content,
@@ -456,17 +390,8 @@ impl ScreenPin {
     }
 
     fn copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let task = match (&self.content, &self.host) {
-            (Content::Png { shown, .. }, _) => {
-                let Some(core) = core_host::core(cx).cloned() else {
-                    return;
-                };
-                let png = shown.png.to_vec();
-                cx.spawn(async move |_, _| Ok(core.copy_png(png).await?))
-            }
-            (_, Some((id, host))) => host.copy(id.clone(), false, None, cx),
-            _ => return,
-        };
+        let (id, host) = &self.host;
+        let task = host.copy(id.clone(), false, None, cx);
         cx.spawn_in(window, async move |pin, cx| {
             let result = task.await;
             pin.update_in(cx, |pin, window, cx| match result {
@@ -487,20 +412,6 @@ impl ScreenPin {
             .ok();
         })
         .detach();
-    }
-
-    /// 在译图和原图之间切换。
-    fn toggle_original(&mut self, cx: &mut Context<Self>) {
-        if let Content::Png {
-            shown,
-            other: Some(other),
-            original_shown,
-        } = &mut self.content
-        {
-            std::mem::swap(shown, other);
-            *original_shown = !*original_shown;
-            cx.notify();
-        }
     }
 
     /// 显示尺寸变了：等缩放停下再按新尺寸解码，失败时留着旧位图。
@@ -545,39 +456,11 @@ impl ScreenPin {
         }));
     }
 
-    /// 切换原图和译图时多一个操作，窄贴图上以图标代替文字，避免工具条被左边界切掉。
-    fn toolbar(&self, zoom: f32, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn toolbar(&self, zoom: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = theme::semantic(cx);
         let reset = cx.entity().downgrade();
         let copy = reset.clone();
-        let toggle = reset.clone();
-        let switch = match &self.content {
-            Content::Png {
-                other: Some(_),
-                original_shown,
-                ..
-            } => Some(if *original_shown {
-                (
-                    "translated",
-                    t("preview:pin.translated"),
-                    t("preview:pin.showTranslated"),
-                )
-            } else {
-                (
-                    "original",
-                    t("preview:pin.original"),
-                    t("preview:pin.showOriginal"),
-                )
-            }),
-            _ => None,
-        };
-        let compact = switch.is_some()
-            && window.viewport_size().width < px_rems(232.).to_pixels(window.rem_size());
-        let size = if compact {
-            ButtonSize::XSmall
-        } else {
-            ButtonSize::Small
-        };
+        let size = ButtonSize::Small;
         div()
             .absolute()
             .top(space(1.))
@@ -590,17 +473,6 @@ impl ScreenPin {
             .bg(tokens.surface.overlay)
             .shadow(tokens.shadow.float())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .children(switch.map(|(id, label, tooltip)| {
-                let id = format!("pin-{id}");
-                let button = if compact {
-                    Button::icon(id, IconName::Languages, tooltip)
-                } else {
-                    Button::new(id, label).ghost().tooltip(tooltip)
-                };
-                button.size(size).on_click(move |_, _, cx| {
-                    toggle.update(cx, |pin, cx| pin.toggle_original(cx)).ok();
-                })
-            }))
             .child(
                 Button::new("pin-zoom", format!("{:.0}%", zoom * 100.))
                     .ghost()
@@ -653,14 +525,6 @@ impl Render for ScreenPin {
                 }
                 (zoom, picture, tokens.surface.window)
             }
-            Content::Png { shown, .. } => {
-                let zoom =
-                    viewport.width.as_f32() * window.scale_factor() / shown.pixels.0.max(1) as f32;
-                let picture = img(ImageSource::Render(shown.image.clone()))
-                    .size_full()
-                    .into_any_element();
-                (zoom, picture, tokens.surface.window)
-            }
             Content::Text { text, layout } => {
                 let zoom = viewport.width.as_f32() / layout.size.0.max(1.);
                 (
@@ -710,7 +574,7 @@ impl Render for ScreenPin {
                     .border_1()
                     .border_color(tokens.border.divider),
             )
-            .when(bar, |pin| pin.child(self.toolbar(zoom, window, cx)))
+            .when(bar, |pin| pin.child(self.toolbar(zoom, cx)))
     }
 }
 

@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use anyhow::Context;
 use blake3::Hasher;
 use chrono::Utc;
@@ -288,46 +286,6 @@ pub async fn mark_item_favorite(pool: &SqlitePool, id: &str) -> Result<()> {
     .execute(pool)
     .await
     .context("failed to mark clipboard item favorite")?;
-    Ok(())
-}
-
-/// 把收藏设成 `favorite`（远程同步收到的元数据用）：已收藏的保留手动排序，取消时清掉。
-pub async fn set_item_favorite(pool: &SqlitePool, id: &str, favorite: bool) -> Result<()> {
-    sqlx::query(
-        "UPDATE clipboard_items
-         SET favorite_order = CASE WHEN ? THEN
-                 CASE WHEN is_favorite AND favorite_order IS NOT NULL THEN favorite_order
-                     ELSE 1 + COALESCE((SELECT MAX(favorite_order) FROM clipboard_items), 0) END
-             END,
-             is_favorite = ?
-         WHERE id = ?",
-    )
-    .bind(favorite)
-    .bind(favorite)
-    .bind(id)
-    .execute(pool)
-    .await
-    .context("failed to set clipboard item favorite")?;
-    Ok(())
-}
-
-/// 把置顶设成 `pinned`（远程同步收到的元数据用）：已置顶的保留手动排序，取消时清掉。
-pub async fn set_item_pinned(pool: &SqlitePool, id: &str, pinned: bool) -> Result<()> {
-    sqlx::query(
-        "UPDATE clipboard_items
-         SET pin_order = CASE WHEN ? THEN
-                 CASE WHEN is_pinned AND pin_order IS NOT NULL THEN pin_order
-                     ELSE 1 + COALESCE((SELECT MAX(pin_order) FROM clipboard_items), 0) END
-             END,
-             is_pinned = ?
-         WHERE id = ?",
-    )
-    .bind(pinned)
-    .bind(pinned)
-    .bind(id)
-    .execute(pool)
-    .await
-    .context("failed to set clipboard item pinned")?;
     Ok(())
 }
 
@@ -934,17 +892,6 @@ fn push_filter_clauses(
         KeywordFilter::Fts(expr) => {
             qb.push(" AND clipboard_items.rowid IN (SELECT rowid FROM clipboard_items_fts WHERE clipboard_items_fts MATCH ")
                 .push_bind(expr.clone());
-            if q.ocr_enabled {
-                // CROSS JOIN 先查 FTS，否则 SQLite 会按 status 扫描所有图片，逐张执行 MATCH。
-                // 备注和 OCR 都命中时由外层 IN 去重。
-                qb.push(
-                    " UNION ALL SELECT i.rowid FROM image_texts_fts \
-                     CROSS JOIN image_texts t ON t.rowid = image_texts_fts.rowid \
-                     CROSS JOIN clipboard_items i ON i.id = t.item_id \
-                     WHERE i.kind = 'image' AND t.status = 'done' AND image_texts_fts MATCH ",
-                )
-                .push_bind(expr.clone());
-            }
             qb.push(")");
         }
         KeywordFilter::Like(kw) => {
@@ -952,16 +899,8 @@ fn push_filter_clauses(
             qb.push(" AND (clipboard_items.search_text LIKE ")
                 .push_bind(pattern.clone())
                 .push(" ESCAPE '\\' OR clipboard_items.note LIKE ")
-                .push_bind(pattern.clone())
-                .push(" ESCAPE '\\'");
-            if q.ocr_enabled {
-                qb.push(
-                    " OR clipboard_items.kind = 'image' AND clipboard_items.id IN (\
-                         SELECT item_id FROM image_texts WHERE status = 'done' AND text LIKE ",
-                )
                 .push_bind(pattern)
-                .push(" ESCAPE '\\')");
-            }
+                .push(" ESCAPE '\\'");
             qb.push(")");
         }
         KeywordFilter::None => {}
@@ -1023,45 +962,6 @@ fn push_filter_clauses(
         qb.push(" AND clipboard_items.created_at < ")
             .push_bind(before);
     }
-}
-
-/// 只返回本页有识别文字的图片，命中关键词时才取正文。CROSS JOIN 让 SQLite
-/// 从这一页的 id 查主键，避免从 status 索引遍历全部已识别的图片。
-pub(crate) async fn list_image_texts(
-    pool: &SqlitePool,
-    ids: &[&str],
-    keyword: Option<&str>,
-) -> Result<HashMap<String, Option<String>>> {
-    let mut qb = QueryBuilder::<Sqlite>::new("SELECT item_id, CASE WHEN ");
-    match KeywordFilter::from_keyword(keyword) {
-        KeywordFilter::Fts(expr) => {
-            qb.push("image_texts.rowid IN (SELECT rowid FROM image_texts_fts WHERE image_texts_fts MATCH ")
-                .push_bind(expr)
-                .push(")");
-        }
-        KeywordFilter::Like(kw) => {
-            qb.push("text LIKE ")
-                .push_bind(format!("%{kw}%"))
-                .push(" ESCAPE '\\'");
-        }
-        KeywordFilter::None => {
-            qb.push("0");
-        }
-    }
-
-    qb.push(" THEN text END FROM json_each(")
-        .push_bind(serde_json::to_string(ids).context("failed to serialize image ids")?)
-        .push(
-            ") AS page CROSS JOIN image_texts ON item_id = page.value \
-               WHERE status = 'done' AND text <> ''",
-        );
-
-    let rows = qb
-        .build_query_as::<(String, Option<String>)>()
-        .fetch_all(pool)
-        .await
-        .context("failed to read image text for list")?;
-    Ok(rows.into_iter().collect())
 }
 
 #[cfg(test)]
@@ -2673,41 +2573,6 @@ mod tests {
         push_list_query(&mut qb, q, &KeywordFilter::None);
         let rows: Vec<(i64, i64, i64, String)> = qb.build_query_as().fetch_all(pool).await.unwrap();
         rows.into_iter().map(|row| row.3).collect()
-    }
-
-    #[tokio::test]
-    async fn ocr_query_plan_uses_fts_and_unified_predicate_on_large_history() {
-        let pool = memory_pool().await;
-        sqlx::query("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<20000) INSERT INTO clipboard_items(id,kind,content,content_hash,platform,created_at,updated_at) SELECT printf('plan-%d',x),CASE WHEN x%4=0 THEN 'image' ELSE 'text' END, 'fixture.png',printf('hash-%d',x),'windows','2026-10-09T00:00:00Z','2026-10-09T00:00:00Z' FROM n")
-            .execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO image_texts(item_id,status,text,attempts,created_at,updated_at) SELECT id,'done','中文识别 English words',1,created_at,created_at FROM clipboard_items WHERE kind='image'")
-            .execute(&pool).await.unwrap();
-        let q = ClipboardItemQuery {
-            ocr_enabled: true,
-            keyword: Some("English".into()),
-            ..Default::default()
-        };
-        let mut qb = QueryBuilder::<Sqlite>::new("EXPLAIN QUERY PLAN ");
-        push_list_query(
-            &mut qb,
-            &q,
-            &KeywordFilter::from_keyword(q.keyword.as_deref()),
-        );
-        let rows: Vec<(i64, i64, i64, String)> =
-            qb.build_query_as().fetch_all(&pool).await.unwrap();
-        let plan = rows
-            .iter()
-            .map(|row| row.3.as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
-        println!("OCR 20k/5k query plan:\n{plan}");
-        assert!(plan.contains("VIRTUAL TABLE INDEX"), "{plan}");
-        assert!(!plan.contains("image_texts_retry"), "{plan}");
-        assert!(!plan.contains("CORRELATED"), "{plan}");
-        let (rows, total) = query_items_page(&pool, &q).await.unwrap();
-        assert_eq!(rows.len(), 20);
-        assert_eq!(total, 5000);
-        assert_eq!(list_item_refs(&pool, &q).await.unwrap().len(), 5000);
     }
 
     #[tokio::test]

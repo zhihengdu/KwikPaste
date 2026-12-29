@@ -8,7 +8,6 @@ enum Page {
     Tab(TabId, usize),
     Search,
     Detail(&'static str),
-    Extension(String),
 }
 
 impl Page {
@@ -53,9 +52,6 @@ impl Preferences {
             return;
         }
         self.settings_detail = None;
-        if self.extension_page.take().is_some() {
-            self.reveal_sidebar_tab = true;
-        }
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -89,15 +85,12 @@ impl Preferences {
         let section_index = match self.tab {
             TabId::Appearance => self.appearance_section,
             TabId::Shortcuts => self.shortcut_section,
-            TabId::Sync => usize::from(self.remote.view == remote_sync::SyncView::Remote),
             _ => 0,
         };
         let page = if searching {
             Page::Search
         } else if let Some(id) = self.shortcut_detail.or(self.settings_detail) {
             Page::Detail(id)
-        } else if let Some(id) = &self.extension_page {
-            Page::Extension(id.clone())
         } else {
             Page::Tab(self.tab, section_index)
         };
@@ -116,11 +109,6 @@ impl Preferences {
             back = true;
             title = i18n::t(&format!("preferences:schema.settings.{id}.title"));
             blocks.push(self.render_shortcut_detail(id, cx));
-        } else if let Some(status) = self.open_extension(cx) {
-            title = extensions::name(&status.id);
-            back = true;
-            scroll = &self.detail_scroll;
-            blocks.extend(self.render_extension_page(&status, cx));
         } else if let Some(tab) = tab {
             let detail = self.settings_detail.and_then(|id| {
                 tab.sections
@@ -190,17 +178,6 @@ impl Preferences {
                 opacity = 1.;
                 blocks.push(group.into_any_element());
             } else {
-                if self.tab == TabId::Sync {
-                    // 两种同步可以同时开启。滚到内容设置时也要能辨认正在调整哪一种。
-                    pinned_header = Some(
-                        div()
-                            .flex_none()
-                            .px(inset)
-                            .pt(space(1.))
-                            .pb(space(2.))
-                            .child(self.sync_tabs(cx)),
-                    );
-                }
                 blocks.extend(tab.sections.iter().filter_map(|section| {
                     self.render_section(section, tab.sections.len() > 1, window, cx)
                 }));
@@ -244,11 +221,7 @@ impl Preferences {
                 )
             })
             .when(back && !inline_search, |header| {
-                let parent = self
-                    .shortcut_detail
-                    .and_then(|_| self.open_extension(cx))
-                    .map(|status| extensions::name(&status.id))
-                    .unwrap_or_else(|| text::tab_title(self.tab));
+                let parent = text::tab_title(self.tab);
                 let label = i18n::t_args("preferences:navigation.back", &[("page", &parent)]);
                 header.child(
                     kwikpaste_ui::icon_button(
@@ -279,19 +252,6 @@ impl Preferences {
                         .child(title),
                 )
             })
-            .when(
-                self.tab == TabId::Sync && !searching && !inline_search,
-                |header| {
-                    header.child(
-                        div()
-                            .ml_auto()
-                            .min_w_0()
-                            .kp_text(TextSize::Xs)
-                            .text_color(tokens.text.secondary)
-                            .child(i18n::t("preferences:remoteSync.views.hint")),
-                    )
-                },
-            )
             .when_some(result_count.filter(|_| !inline_search), |header, count| {
                 header.child(
                     div()
@@ -325,7 +285,7 @@ impl Preferences {
             )
     }
 
-    /// 同步、外观和快捷键的子页面都使用同一种导航。
+    /// 外观和快捷键的子页面都使用同一种导航。
     fn section_tabs(&self, tab: &schema::Tab, current: usize, cx: &mut Context<Self>) -> gpui::Div {
         self.page_tabs(
             tab.sections
@@ -393,14 +353,6 @@ impl Preferences {
                             this.card_sample = Default::default();
                         }
                         TabId::Shortcuts => this.shortcut_section = index,
-                        TabId::Sync => this.set_sync_view(
-                            if index == 0 {
-                                remote_sync::SyncView::Lan
-                            } else {
-                                remote_sync::SyncView::Remote
-                            },
-                            cx,
-                        ),
                         _ => return,
                     }
                     this.highlighted = None;
@@ -418,9 +370,6 @@ impl Preferences {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if self.tab == TabId::Extensions && section.id != "extensions" {
-            return None;
-        }
         let tokens = theme::semantic(cx);
         let expanded = self.advanced_expanded.contains(section.id);
         let expansion = motion::toggle(
@@ -433,9 +382,6 @@ impl Preferences {
         let mut visible = Vec::new();
         let mut advanced = false;
         for setting in &section.settings {
-            if !self.setting_available(setting, cx) {
-                continue;
-            }
             if setting.id != "appearance.headerRow" && setting.is_collapsed(&self.settings) {
                 continue;
             }
@@ -451,13 +397,10 @@ impl Preferences {
             return None;
         }
         // 自带页签或多个分组的页面自己画边界，避免在设置组里再嵌套一整页。
-        if let [setting] = visible.as_slice() {
-            match setting.control {
-                Control::LanSync => return Some(self.render_sync_page(cx)),
-                Control::Extensions => return Some(self.render_extensions(cx)),
-                Control::PanelShortcuts => return Some(self.render_panel_shortcuts(cx)),
-                _ => {}
-            }
+        if let [setting] = visible.as_slice()
+            && matches!(setting.control, Control::PanelShortcuts)
+        {
+            return Some(self.render_panel_shortcuts(cx));
         }
         let mut title = section_heading(
             &text::tab_title(self.tab),
@@ -481,7 +424,6 @@ impl Preferences {
             // 同一页签内只有第二组出现时才需要局部标题。
             let group = match setting.id {
                 "appearance.textMaxLines" => Some(i18n::t("preferences:navigation.cardLimits")),
-                "shortcuts.screenshot" => Some(extensions::name("screenshot")),
                 _ => None,
             };
             if let Some(group) = group
@@ -582,7 +524,14 @@ impl Preferences {
         let title = text::setting_title(setting);
         let clipboard = &self.settings.clipboard;
         let count = match setting.control {
-            Control::CustomRules => Some(clipboard.custom_rules.len()),
+            Control::CustomRules => Some(
+                kwikpaste_core::clipboard::rules::CATALOG.len()
+                    + clipboard
+                        .custom_rules
+                        .iter()
+                        .filter(|r| r.builtin.is_none())
+                        .count(),
+            ),
             Control::AutoGroupRules => Some(clipboard.auto_group_rules.len()),
             Control::RetentionRules => Some(clipboard.history.rules.len()),
             _ => None,

@@ -256,9 +256,6 @@ pub(crate) fn capture_change<B: ClipboardBackend>(
     if repeat || own_writeback {
         return None;
     }
-    if crate::wetype::written_by_official_client(core, owner.as_deref()) {
-        return None;
-    }
     store_formats(core, &item, &formats);
 
     // 自动分组和上面的忽略名单都认实际写入剪贴板的应用，截图工具已有的规则不受来源改写影响。

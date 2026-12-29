@@ -197,6 +197,11 @@ mod tests {
 
     #[test]
     fn second_launches_map_to_the_1x_actions() {
+        let absolute = if cfg!(target_os = "windows") {
+            r"D:\backup\history.KwikPasteBak"
+        } else {
+            "/backup/history.KwikPasteBak"
+        };
         assert_eq!(
             request_for_invocation(&args(&[]), r"C:\"),
             Some(HostRequest::OpenPreferences {
@@ -208,16 +213,16 @@ mod tests {
             None
         );
         assert_eq!(
-            request_for_invocation(&args(&[r"D:\backup\history.KwikPasteBak"]), r"C:\"),
+            request_for_invocation(&args(&[absolute]), r"C:\"),
             Some(HostRequest::ImportBackup {
-                path: PathBuf::from(r"D:\backup\history.KwikPasteBak"),
+                path: PathBuf::from(absolute),
                 source: RequestSource::SecondLaunch
             })
         );
         // 备份文件优先于 --auto-launch。
         assert!(matches!(
             request_for_invocation(&args(&["--auto-launch", "a.kwikpastebak"]), r"C:\work"),
-            Some(HostRequest::ImportBackup { path, .. }) if path == Path::new(r"C:\work\a.kwikpastebak")
+            Some(HostRequest::ImportBackup { path, .. }) if path == Path::new(r"C:\work").join("a.kwikpastebak")
         ));
     }
 }

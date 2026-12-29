@@ -1,15 +1,21 @@
-//! 用户文本规则：有界编译、按设置快照共享缓存，以及 UTF-8 区间匹配。
-
-use crate::settings::Language;
+//! 文本规则按设置修订编译，匹配时只借用文本，既不执行内容也不保留输入。
+mod detect;
+#[cfg(test)]
+mod lite_tests;
+use crate::settings::{Clipboard, Language};
+pub use detect::{Detector, CATALOG, COMMANDS};
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashSet,
     ops::Range,
     sync::{Arc, OnceLock},
 };
 
-pub const MAX_CUSTOM_RULES: usize = 50;
+pub const MAX_CUSTOM_RULES: usize = 100;
 pub const MAX_PATTERN_CHARS: usize = 500;
+const SIZE_LIMIT: usize = 1024 * 1024;
+const REGEX_INPUT_LIMIT: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -18,9 +24,44 @@ pub enum RuleAction {
     Snippet,
     Sensitive,
     Ignore,
+    Include,
 }
 
-/// id、名称、表达式和动作必须可读；只有 enabled 缺省时自动启用。
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum MatchMode {
+    /// 仅为没有 mode 的已发布正则保留断言等扩展语法。
+    #[default]
+    LegacyRegex,
+    Regex,
+    Exact,
+    Contains,
+    Prefix,
+    Suffix,
+    Detect,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct IdOptions {
+    pub min: usize,
+    pub max: usize,
+    pub letter: bool,
+    pub digit: bool,
+    pub dash: bool,
+}
+impl Default for IdOptions {
+    fn default() -> Self {
+        Self {
+            min: 3,
+            max: 128,
+            letter: true,
+            digit: true,
+            dash: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CustomRule {
@@ -30,10 +71,106 @@ pub struct CustomRule {
     pub action: RuleAction,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub mode: MatchMode,
+    #[serde(default = "default_priority")]
+    pub priority: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builtin: Option<Detector>,
+    #[serde(default, skip_serializing_if = "default_options")]
+    pub id_options: IdOptions,
 }
-
 fn enabled_by_default() -> bool {
     true
+}
+fn default_priority() -> u16 {
+    100
+}
+fn default_options(options: &IdOptions) -> bool {
+    *options == IdOptions::default()
+}
+
+impl CustomRule {
+    pub fn custom(id: String, name: String, pattern: String, action: RuleAction) -> Self {
+        Self {
+            id,
+            name,
+            pattern,
+            action,
+            enabled: true,
+            description: String::new(),
+            mode: MatchMode::Regex,
+            priority: default_priority(),
+            builtin: None,
+            id_options: IdOptions::default(),
+        }
+    }
+
+    /// 兜底规则永远排最后；其余同优先级按原有顺序，不依赖哈希表的迭代顺序。
+    fn order(&self) -> (bool, u16) {
+        (self.builtin == Some(Detector::Text), self.priority)
+    }
+
+    /// 先检查身份、长度、模式和参数，禁用项在启动时不触发正则编译。
+    fn check_fields(&self) -> Result<(), RuleError> {
+        if self.id.trim().is_empty()
+            || self
+                .builtin
+                .is_some_and(|kind| self.id != format!("lite:{}", kind.key()))
+        {
+            return Err(RuleError::Identity);
+        }
+        if self.name.trim().is_empty() {
+            return Err(RuleError::Name);
+        }
+        if self.pattern.chars().take(MAX_PATTERN_CHARS + 1).count() > MAX_PATTERN_CHARS {
+            return Err(RuleError::TooLong);
+        }
+        if self.pattern.is_empty() {
+            return Err(RuleError::Empty);
+        }
+        if self.mode == MatchMode::Detect {
+            let Some(kind) = self.builtin else {
+                return Err(RuleError::Invalid);
+            };
+            if kind == Detector::UserId
+                && !(1 <= self.id_options.min
+                    && self.id_options.min <= self.id_options.max
+                    && self.id_options.max <= 4096)
+            {
+                return Err(RuleError::Length);
+            }
+            if kind == Detector::Command && self.pattern.trim().is_empty() {
+                return Err(RuleError::Empty);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// 存储中只有自定义规则和改过的内置项。新增内置规则无需重写旧文件；重置即移除对应覆盖项。
+pub fn effective_rules(saved: &[CustomRule]) -> Vec<CustomRule> {
+    let mut rules = saved.to_vec();
+    for (index, &(kind, key)) in CATALOG.iter().enumerate() {
+        let id = format!("lite:{key}");
+        if saved.iter().any(|r| r.id == id) {
+            continue;
+        }
+        let pattern = if kind == Detector::Command {
+            COMMANDS
+        } else {
+            key
+        };
+        let mut rule = CustomRule::custom(id, key.into(), pattern.into(), RuleAction::Include);
+        rule.builtin = Some(kind);
+        rule.mode = MatchMode::Detect;
+        rule.priority = 1000 + index as u16;
+        rules.push(rule);
+    }
+    rules.sort_by_key(CustomRule::order);
+    rules
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,91 +181,160 @@ pub enum RuleError {
     TooLong,
     Invalid,
     Empty,
+    Length,
+    Priority,
+    TestLimit,
 }
-
 impl RuleError {
     pub fn message(self, language: Language) -> &'static str {
         crate::i18n::custom_rules::message(language, self)
     }
 }
 
-const SIZE_LIMIT: usize = 1024 * 1024;
-
-/// `regex` 能编译的表达式照旧走线性引擎；只有它拒绝的断言、反向引用、`\K` 才交给 fancy-regex。
-/// fancy-regex 不接受 `(?-u:…)`，模板和存量规则都在用，所以不能整体换掉。
-#[derive(Debug, Clone)]
-pub enum RulePattern {
+#[derive(Debug)]
+enum RulePattern {
     Plain(Regex),
     Fancy(fancy_regex::Regex),
-}
-impl RulePattern {
-    /// 回溯超限等运行期错误按未命中处理。
-    pub fn is_match(&self, text: &str) -> bool {
-        match self {
-            Self::Plain(regex) => regex.is_match(text),
-            Self::Fancy(regex) => regex.is_match(text).unwrap_or(false),
-        }
-    }
-
-    /// 非空匹配区间；fancy 遇到运行期错误时停止迭代。
-    pub fn find_iter<'a>(&'a self, text: &'a str) -> Box<dyn Iterator<Item = Range<usize>> + 'a> {
-        let ranges: Box<dyn Iterator<Item = Range<usize>> + 'a> = match self {
-            Self::Plain(regex) => Box::new(regex.find_iter(text).map(|found| found.range())),
-            Self::Fancy(regex) => Box::new(
-                regex
-                    .find_iter(text)
-                    .map_while(Result::ok)
-                    .map(|found| found.range()),
-            ),
-        };
-        Box::new(ranges.filter(|range| !range.is_empty()))
-    }
+    Literal,
+    Detector(Detector),
 }
 
-/// 限制源码长度与编译内存；禁止空串规则命中所有剪贴板。
-pub fn compile_pattern(pattern: &str) -> Result<RulePattern, RuleError> {
-    if pattern.chars().count() > MAX_PATTERN_CHARS {
+/// 新正则只接受线性引擎。只有已发布配置才走有界回溯的兼容路径。
+fn compile_pattern(pattern: &str, legacy: bool) -> Result<RulePattern, RuleError> {
+    if pattern.chars().take(MAX_PATTERN_CHARS + 1).count() > MAX_PATTERN_CHARS {
         return Err(RuleError::TooLong);
     }
-    let compiled = match RegexBuilder::new(pattern).size_limit(SIZE_LIMIT).build() {
+    let result = match RegexBuilder::new(pattern)
+        .size_limit(SIZE_LIMIT)
+        .dfa_size_limit(SIZE_LIMIT)
+        .build()
+    {
         Ok(regex) => RulePattern::Plain(regex),
-        Err(_) => fancy_regex::RegexBuilder::new(pattern)
-            .delegate_size_limit(SIZE_LIMIT)
-            // 默认 100 万次回溯在 4 MB 文本上连普通后行断言都会超限。
-            .backtrack_limit(10_000_000)
-            .build()
-            .map(RulePattern::Fancy)
-            .map_err(|_| RuleError::Invalid)?,
+        Err(_) if legacy => RulePattern::Fancy(
+            fancy_regex::RegexBuilder::new(pattern)
+                .delegate_size_limit(SIZE_LIMIT)
+                .backtrack_limit(10_000_000)
+                .build()
+                .map_err(|_| RuleError::Invalid)?,
+        ),
+        Err(_) => return Err(RuleError::Invalid),
     };
-    let empty = match &compiled {
-        RulePattern::Plain(regex) => regex.is_match(""),
-        RulePattern::Fancy(regex) => regex.is_match("").unwrap_or(true),
-    };
-    if empty {
+    if result.regex_match("").unwrap_or(true) {
         return Err(RuleError::Empty);
     }
-    Ok(compiled)
+    Ok(result)
 }
 
-/// 写盘前校验整份规则，包含停用规则。
+impl RulePattern {
+    fn regex_match(&self, text: &str) -> Option<bool> {
+        match self {
+            Self::Plain(r) => Some(r.is_match(text)),
+            Self::Fancy(r) => r.is_match(text).ok(),
+            _ => None,
+        }
+    }
+
+    fn build(rule: &CustomRule) -> Result<Self, RuleError> {
+        rule.check_fields()?;
+        match rule.mode {
+            MatchMode::LegacyRegex | MatchMode::Regex => {
+                compile_pattern(&rule.pattern, rule.mode == MatchMode::LegacyRegex)
+            }
+            MatchMode::Detect => rule.builtin.map(Self::Detector).ok_or(RuleError::Invalid),
+            _ => Ok(Self::Literal),
+        }
+    }
+
+    fn regex_ranges<'a>(&'a self, text: &'a str) -> Box<dyn Iterator<Item = Range<usize>> + 'a> {
+        match self {
+            Self::Plain(r) => Box::new(
+                r.find_iter(text)
+                    .map(|m| m.range())
+                    .filter(|r| !r.is_empty()),
+            ),
+            Self::Fancy(r) => Box::new(
+                r.find_iter(text)
+                    .map_while(Result::ok)
+                    .map(|m| m.range())
+                    .filter(|r| !r.is_empty()),
+            ),
+            _ => Box::new(std::iter::empty()),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Entry {
+    rule: CustomRule,
+    pattern: Arc<RulePattern>,
+}
+impl Entry {
+    /// 不截断后伪装全文匹配。已发布规则和敏感保护按原收录大小上限处理。
+    fn within_budget(&self, text: &str) -> bool {
+        self.rule.mode != MatchMode::Regex
+            || self.rule.action == RuleAction::Sensitive
+            || text.len() <= REGEX_INPUT_LIMIT
+    }
+    fn matches(&self, text: &str) -> bool {
+        if !self.within_budget(text) {
+            return false;
+        }
+        let p = self.rule.pattern.as_str();
+        match self.pattern.as_ref() {
+            RulePattern::Detector(d) => d.matches(text, &self.rule),
+            RulePattern::Literal => match self.rule.mode {
+                MatchMode::Exact => text == p,
+                MatchMode::Prefix => text.starts_with(p),
+                MatchMode::Suffix => text.ends_with(p),
+                MatchMode::Contains => text.contains(p),
+                _ => false,
+            },
+            regex => regex.regex_match(text).unwrap_or(false),
+        }
+    }
+    fn ranges<'a>(&'a self, text: &'a str) -> Box<dyn Iterator<Item = Range<usize>> + 'a> {
+        if !self.within_budget(text) {
+            return Box::new(std::iter::empty());
+        }
+        let p = self.rule.pattern.as_str();
+        match self.rule.mode {
+            MatchMode::Regex | MatchMode::LegacyRegex => self.pattern.regex_ranges(text),
+            MatchMode::Contains => Box::new(text.match_indices(p).map(|(i, s)| i..i + s.len())),
+            _ => Box::new(
+                self.matches(text)
+                    .then(|| match self.rule.mode {
+                        MatchMode::Prefix => 0..p.len(),
+                        MatchMode::Suffix => text.len() - p.len()..text.len(),
+                        _ => 0..text.len(),
+                    })
+                    .into_iter(),
+            ),
+        }
+    }
+}
+
+/// 校验单条编辑，包括用户刚填写且尚未启用的表达式。
 pub fn validate_rules(rules: &[CustomRule]) -> Result<(), RuleError> {
-    if rules.len() > MAX_CUSTOM_RULES {
+    check_ids(rules)?;
+    for rule in rules {
+        RulePattern::build(rule)?;
+    }
+    Ok(())
+}
+fn check_ids(rules: &[CustomRule]) -> Result<(), RuleError> {
+    if rules.iter().filter(|r| r.builtin.is_none()).count() > MAX_CUSTOM_RULES {
         return Err(RuleError::TooMany);
     }
-    let mut ids = std::collections::HashSet::new();
+    let mut ids = HashSet::new();
     for rule in rules {
-        if rule.id.trim().is_empty() || !ids.insert(&rule.id) {
+        rule.check_fields()?;
+        if !ids.insert(&rule.id) {
             return Err(RuleError::Identity);
         }
-        if rule.name.trim().is_empty() {
-            return Err(RuleError::Name);
-        }
-        compile_pattern(&rule.pattern)?;
     }
     Ok(())
 }
 
-/// 缓存不属于设置数据；克隆快照共享一次初始化，新修订得到新缓存。
 #[derive(Debug, Clone, Default)]
 pub struct RuleCache(Arc<OnceLock<CompiledRules>>);
 impl PartialEq for RuleCache {
@@ -139,56 +345,141 @@ impl PartialEq for RuleCache {
 impl Eq for RuleCache {}
 impl RuleCache {
     pub fn get<'a>(&'a self, rules: &[CustomRule]) -> &'a CompiledRules {
-        self.0.get_or_init(|| CompiledRules::new(rules))
+        self.0
+            .get_or_init(|| CompiledRules::new(&effective_rules(rules)))
     }
+    /// 新版本持有新快照；修改名称、动作、优先级时复用原匹配器。
+    pub(crate) fn prepare(
+        next: &Clipboard,
+        previous: Option<&Clipboard>,
+    ) -> Result<Self, RuleError> {
+        check_ids(&next.custom_rules)?;
+        let old = previous.map(Clipboard::compiled_rules);
+        for rule in next.custom_rules.iter().filter(|r| !r.enabled) {
+            if previous.is_some_and(|prev| !prev.custom_rules.iter().any(|r| same_pattern(r, rule)))
+            {
+                RulePattern::build(rule)?;
+            }
+        }
+        let engine = CompiledRules::build(effective_rules(&next.custom_rules), old)?;
+        Ok(Self(Arc::new(OnceLock::from(engine))))
+    }
+}
+fn same_pattern(a: &CustomRule, b: &CustomRule) -> bool {
+    a.id == b.id && a.mode == b.mode && a.pattern == b.pattern && a.builtin == b.builtin
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct CompiledRules {
-    rules: Vec<(CustomRule, RulePattern)>,
+    entries: Arc<[Entry]>,
+    exclusion_end: usize,
 }
 impl CompiledRules {
-    /// 读盘损坏的表达式不参与执行，不影响其余规则。
     pub fn new(rules: &[CustomRule]) -> Self {
-        Self {
-            rules: rules
-                .iter()
-                .take(MAX_CUSTOM_RULES)
-                .filter(|rule| rule.enabled)
-                .filter_map(|rule| match compile_pattern(&rule.pattern) {
-                    Ok(regex) => Some((rule.clone(), regex)),
-                    Err(error) => {
-                        log::warn!("invalid custom rule {:?}: {error:?}", rule.id);
-                        None
-                    }
-                })
-                .collect(),
-        }
+        Self::build(rules.to_vec(), None).unwrap_or_default()
     }
-
-    pub fn matches(&self, action: RuleAction, text: &str) -> bool {
-        self.rules
+    /// 保持稳定排序，禁用项不进入工作集；只关心排除时不需要扫描末尾的收录规则。
+    fn build(mut rules: Vec<CustomRule>, old: Option<&Self>) -> Result<Self, RuleError> {
+        check_ids(&rules)?;
+        rules.retain(|r| r.enabled);
+        rules.sort_by_key(CustomRule::order);
+        let exclusion_end = rules
             .iter()
-            .any(|(rule, regex)| rule.action == action && regex.is_match(text))
+            .rposition(|r| r.action == RuleAction::Ignore)
+            .map_or(0, |i| i + 1);
+        let mut entries = Vec::with_capacity(rules.len());
+        for rule in rules {
+            let pattern = match old
+                .and_then(|old| old.entries.iter().find(|e| same_pattern(&e.rule, &rule)))
+            {
+                Some(e) => e.pattern.clone(),
+                None => Arc::new(RulePattern::build(&rule)?),
+            };
+            entries.push(Entry { rule, pattern });
+        }
+        Ok(Self {
+            entries: entries.into(),
+            exclusion_end,
+        })
     }
-
-    /// 按规则顺序返回非空匹配；调用者负责重叠优先级和展示上限。
+    /// 仅收录与排除竞争。片段和敏感标记保持各自独立的语义。
+    pub fn decision(&self, text: &str) -> Option<&CustomRule> {
+        Self::first_decision(&self.entries, text)
+    }
+    fn first_decision<'a>(entries: &'a [Entry], text: &str) -> Option<&'a CustomRule> {
+        entries
+            .iter()
+            .find(|e| {
+                matches!(e.rule.action, RuleAction::Include | RuleAction::Ignore) && e.matches(text)
+            })
+            .map(|e| &e.rule)
+    }
+    /// 入库决策遵循首条命中；保护和快捷信息只在对应动作集合内匹配。
+    pub fn matches(&self, action: RuleAction, text: &str) -> bool {
+        if action == RuleAction::Ignore {
+            // 最后一条排除规则之后的收录规则不可能改变入库结果。默认配置不跑结构识别。
+            return self.exclusion_end != 0
+                && Self::first_decision(&self.entries[..self.exclusion_end], text)
+                    .is_some_and(|rule| rule.action == action);
+        }
+        if action == RuleAction::Include {
+            return self
+                .decision(text)
+                .is_some_and(|rule| rule.action == action);
+        }
+        self.entries
+            .iter()
+            .any(|e| e.rule.action == action && e.matches(text))
+    }
+    /// 返回原始 UTF-8 字节范围，供脱敏和快捷信息提取共用。
     pub fn spans<'a>(
         &'a self,
         action: RuleAction,
         text: &'a str,
     ) -> impl Iterator<Item = (Range<usize>, &'a str)> + 'a {
-        self.rules
+        self.entries
             .iter()
-            .filter(move |(rule, _)| rule.action == action)
-            .flat_map(move |(rule, regex)| {
-                regex
-                    .find_iter(text)
-                    .map(move |range| (range, rule.name.as_str()))
+            .filter(move |e| e.rule.action == action)
+            .flat_map(move |e| {
+                e.ranges(text)
+                    .map(move |range| (range, e.rule.name.as_str()))
             })
     }
 }
 
+/// 纯文本模拟：复用同一份优先级、敏感和大小策略，不访问剪贴板、文件及数据库。
+pub fn test_rule(
+    clipboard: &Clipboard,
+    rule: &CustomRule,
+    text: &str,
+) -> Result<(bool, Option<CustomRule>, bool), RuleError> {
+    if text.len() > detect::STRUCTURED_LIMIT {
+        return Err(RuleError::TestLimit);
+    }
+    let mut next = clipboard.clone();
+    if let Some(current) = next.custom_rules.iter_mut().find(|r| r.id == rule.id) {
+        *current = rule.clone();
+    } else {
+        next.custom_rules.push(rule.clone());
+    }
+    next.rule_cache = RuleCache::prepare(&next, Some(clipboard))?;
+    let engine = next.compiled_rules();
+    let matched = engine
+        .entries
+        .iter()
+        .any(|e| e.rule.id == rule.id && e.matches(text));
+    let hit = engine.decision(text);
+    let collect = next.capture.text
+        && !text.trim().is_empty()
+        && next
+            .capture
+            .max_text_bytes()
+            .is_none_or(|max| text.len() as u64 <= max)
+        && !hit.is_some_and(|r| r.action == RuleAction::Ignore)
+        && (next.sensitive.collect_secrets
+            || !(super::contains_secret(text) || engine.matches(RuleAction::Sensitive, text)));
+    Ok((matched, hit.cloned(), collect))
+}
 /// ASCII 词边界可紧贴中文；身份证模板校验日期格式及 X 末位，不计算加权校验和。
 pub const TEMPLATES: [(&str, RuleAction, &str); 5] = [
     (
@@ -222,27 +513,23 @@ pub const TEMPLATES: [(&str, RuleAction, &str); 5] = [
 pub(crate) mod tests {
     use super::*;
     pub(crate) fn rule(pattern: &str, action: RuleAction) -> CustomRule {
-        CustomRule {
-            id: "r".into(),
-            name: "Example".into(),
-            pattern: pattern.into(),
-            action,
-            enabled: true,
+        CustomRule::custom("r".into(), "Example".into(), pattern.into(), action)
+    }
+    fn legacy(pattern: &str) -> Result<RulePattern, RuleError> {
+        compile_pattern(pattern, true)
+    }
+    impl RulePattern {
+        fn is_match(&self, s: &str) -> bool {
+            self.regex_match(s).unwrap_or(false)
         }
     }
     #[test]
     fn validation_rejects_bad_patterns_names_ids_and_limits() {
-        assert_eq!(compile_pattern("[").unwrap_err(), RuleError::Invalid);
-        assert_eq!(compile_pattern("a*").unwrap_err(), RuleError::Empty);
-        assert_eq!(
-            compile_pattern(&"a".repeat(501)).unwrap_err(),
-            RuleError::TooLong
-        );
-        assert_eq!(
-            compile_pattern("(?:a{1000}){1000}").unwrap_err(),
-            RuleError::Invalid
-        );
-        assert!(compile_pattern(&"中".repeat(500)).is_ok());
+        assert_eq!(legacy("[").unwrap_err(), RuleError::Invalid);
+        assert_eq!(legacy("a*").unwrap_err(), RuleError::Empty);
+        assert_eq!(legacy(&"a".repeat(501)).unwrap_err(), RuleError::TooLong);
+        assert_eq!(legacy("(?:a{1000}){1000}").unwrap_err(), RuleError::Invalid);
+        assert!(legacy(&"中".repeat(500)).is_ok());
         let mut value = rule("abc", RuleAction::Snippet);
         value.name = "  ".into();
         assert_eq!(validate_rules(&[value]), Err(RuleError::Name));
@@ -251,24 +538,27 @@ pub(crate) mod tests {
             validate_rules(&[value.clone(), value.clone()]),
             Err(RuleError::Identity)
         );
-        assert_eq!(validate_rules(&vec![value; 51]), Err(RuleError::TooMany));
+        assert_eq!(
+            validate_rules(&vec![value; MAX_CUSTOM_RULES + 1]),
+            Err(RuleError::TooMany)
+        );
     }
     fn first<'a>(regex: &RulePattern, text: &'a str) -> Option<&'a str> {
-        regex.find_iter(text).next().map(|range| &text[range])
+        regex.regex_ranges(text).next().map(|range| &text[range])
     }
     #[test]
     fn advanced_syntax_compiles_and_matches() {
-        let keep = compile_pattern(r"(?i)(?:https?://)?\K[^/:?#]+").unwrap();
+        let keep = legacy(r"(?i)(?:https?://)?\K[^/:?#]+").unwrap();
         assert_eq!(
             first(&keep, "https://www.example.com/path"),
             Some("www.example.com")
         );
-        let behind = compile_pattern(r"(?<=单号)[0-9]+").unwrap();
+        let behind = legacy(r"(?<=单号)[0-9]+").unwrap();
         assert_eq!(first(&behind, "单号123456已发出"), Some("123456"));
-        let backref = compile_pattern(r"(\w+) \1").unwrap();
-        assert!(backref.is_match("hello hello"));
-        assert!(!backref.is_match("hello world"));
-        assert_eq!(compile_pattern(r"(a*)\1").unwrap_err(), RuleError::Empty);
+        let backref = legacy(r"(\w+) \1").unwrap();
+        assert!(backref.regex_match("hello hello").unwrap());
+        assert!(!backref.regex_match("hello world").unwrap());
+        assert_eq!(legacy(r"(a*)\1").unwrap_err(), RuleError::Empty);
     }
     #[test]
     fn disabled_rules_do_not_execute() {
@@ -287,18 +577,18 @@ pub(crate) mod tests {
             "ABC-12345",
         ];
         for ((_, _, pattern), sample) in TEMPLATES.iter().zip(samples) {
-            let regex = compile_pattern(pattern).unwrap();
+            let regex = legacy(pattern).unwrap();
             assert!(matches!(regex, RulePattern::Plain(_)));
             assert_eq!(first(&regex, sample), Some(sample));
             let chinese = format!("单号{sample}已发出");
             assert_eq!(first(&regex, &chinese), Some(sample));
             assert!(!regex.is_match(&format!("A{sample}Z")));
         }
-        let tracking = compile_pattern(TEMPLATES[0].2).unwrap();
+        let tracking = legacy(TEMPLATES[0].2).unwrap();
         for prefix in ["SF", "YT", "JT", "JD", "JDV"] {
             assert!(tracking.is_match(&format!("单号{prefix}1234567890123已发出")));
         }
-        let identity = compile_pattern(TEMPLATES[1].2).unwrap();
+        let identity = legacy(TEMPLATES[1].2).unwrap();
         assert!(identity.is_match("身份证110101199003071234号"));
         assert!(identity.is_match("身份证11010120000229123X号"));
         for bad in [
@@ -309,10 +599,8 @@ pub(crate) mod tests {
         ] {
             assert!(!identity.is_match(bad), "{bad}");
         }
-        assert!(!compile_pattern(TEMPLATES[2].2)
-            .unwrap()
-            .is_match("256.256.256.256"));
-        assert!(compile_pattern(TEMPLATES[3].2)
+        assert!(!legacy(TEMPLATES[2].2).unwrap().is_match("256.256.256.256"));
+        assert!(legacy(TEMPLATES[3].2)
             .unwrap()
             .is_match("地址aa-bb-cc-dd-ee-ff结束"));
     }

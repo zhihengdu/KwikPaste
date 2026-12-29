@@ -68,114 +68,58 @@ fn files_to_content(files: &[String]) -> String {
     files.join("\n")
 }
 
-/// 文本载荷 → 草稿。优先级来自用户配置：
-/// - html：`content` = HTML 源（`get_html()` 原文，前端 DOMPurify 后渲染），`sub_kind` = Html；
-/// - rtf：`content` = RTF 源（`get_rich_text()` 原文），`sub_kind` = Rtf；
-/// - 两者的 `search_text` 都直接用 OS 同时提供的纯文本（`get_text()`）——
-///   复制富文本时剪贴板本就并存纯文本表示，无需自己解析 HTML/RTF；
-/// - plain：被顺序选中时，`content` = 纯文本，`sub_kind` = url/email/color/path 识别，
-///   `search_text` 与 content 同串（统一由 FTS 索引 search_text）。
-///
-/// 一律以 trim 后的纯文本作为「是否有可展示内容」的判据：纯文本为空就直接 `None`，
-/// 不管 HTML/RTF 源是否存在（只有样式/空白节点的源对用户没意义，列表也渲染不出来）。
-/// 纯文本本身原样入库，前后空行也保留。
-fn draft_from_text(text: &TextPayload, capture: &Capture, plain_only: bool) -> Option<Draft> {
-    if !capture.text && !capture.html && !capture.rtf {
-        return None;
-    }
-
+/// 按采集顺序选择可存储的表示。只借用原文，安全检查和排除规则通过后才复制、分类和计算指纹。
+/// 富文本用 OS 提供的纯文本做规则匹配与搜索，保留原始 HTML/RTF，不解析或截断。
+fn text_representation<'a>(
+    text: &'a TextPayload,
+    capture: &Capture,
+    plain_only: bool,
+) -> Option<(CaptureKind, &'a str)> {
     let plain = text.text.as_str();
     if plain.trim().is_empty() {
         return None;
     }
-
-    let plain_search = Some(plain.to_owned());
-    let summary = make_summary(plain);
-
-    let html = non_empty(&text.html);
-    let rtf = non_empty(&text.rtf);
     let limit = capture.max_text_bytes();
-
-    if !plain_only {
-        for kind in capture.ordered_kinds() {
-            if !capture.is_enabled(kind) {
-                continue;
-            }
-
-            match kind {
-                CaptureKind::Html => {
-                    if let Some(html) = html {
-                        if exceeds_text_limit(html.len(), limit) {
-                            continue;
-                        }
-                        return Some(Draft {
-                            kind: ClipboardKind::Text,
-                            sub_kind: Some(ClipboardSubKind::Html),
-                            content: html.clone(),
-                            search_text: plain_search.clone(),
-                            summary: summary.clone(),
-                            file_types: None,
-                            width: None,
-                            height: None,
-                            size: Some(count_text_bytes(html)),
-                        });
-                    }
-                }
-                CaptureKind::Rtf => {
-                    if let Some(rtf) = rtf {
-                        if exceeds_text_limit(rtf.len(), limit) {
-                            continue;
-                        }
-                        return Some(Draft {
-                            kind: ClipboardKind::Text,
-                            sub_kind: Some(ClipboardSubKind::Rtf),
-                            content: rtf.clone(),
-                            search_text: plain_search.clone(),
-                            summary: summary.clone(),
-                            file_types: None,
-                            width: None,
-                            height: None,
-                            size: Some(count_text_bytes(rtf)),
-                        });
-                    }
-                }
-                CaptureKind::Text => {
-                    if exceeds_text_limit(plain.len(), limit) {
-                        continue;
-                    }
-                    return Some(draft_plain_text(plain, plain_search, summary));
-                }
-                CaptureKind::Files | CaptureKind::Image => {}
-            }
+    if plain_only {
+        return (capture.text && !exceeds_text_limit(plain.len(), limit))
+            .then_some((CaptureKind::Text, plain));
+    }
+    capture.ordered_kinds().into_iter().find_map(|kind| {
+        if !capture.is_enabled(kind) {
+            return None;
         }
-
-        return None;
-    }
-
-    if !capture.text || exceeds_text_limit(plain.len(), limit) {
-        return None;
-    }
-
-    Some(draft_plain_text(plain, plain_search, summary))
+        let value = match kind {
+            CaptureKind::Html => text.html.as_deref()?,
+            CaptureKind::Rtf => text.rtf.as_deref()?,
+            CaptureKind::Text => plain,
+            _ => return None,
+        };
+        (!exceeds_text_limit(value.len(), limit) && !value.trim().is_empty())
+            .then_some((kind, value))
+    })
 }
 
 /// 根据纯文本表示生成文本草稿，并执行 URL / 邮箱 / 色值 / 路径子类型识别。
-fn draft_plain_text(plain: &str, plain_search: Option<String>, summary: Option<String>) -> Draft {
+fn draft_plain_text(plain: &str) -> Draft {
+    draft_text(plain, plain, detect_text_sub_kind(plain))
+}
+
+fn draft_text(plain: &str, content: &str, sub_kind: Option<ClipboardSubKind>) -> Draft {
     Draft {
         kind: ClipboardKind::Text,
-        sub_kind: detect_text_sub_kind(plain),
-        content: plain.to_owned(),
-        search_text: plain_search,
-        summary,
+        sub_kind,
+        content: content.to_owned(),
+        search_text: Some(plain.to_owned()),
+        summary: make_summary(plain),
         file_types: None,
         width: None,
         height: None,
-        size: Some(count_text_bytes(plain)),
+        size: Some(count_text_bytes(content)),
     }
 }
 
 /// 去重指纹。纯文本按 trim 后的文本算：前后空白不同的同一段文字仍是一条，也与旧版入库前就
-/// trim 过的记录、写回时登记的回环抑制哈希、同步的 itemKey 保持一致。HTML / RTF 源原样算。
+/// trim 过的记录、写回时登记的回环抑制哈希保持一致。HTML / RTF 源原样算。
 fn draft_hash(draft: &Draft) -> String {
     let rich = matches!(
         draft.sub_kind,
@@ -186,10 +130,6 @@ fn draft_hash(draft: &Draft) -> String {
     } else {
         content_hash(draft.kind, &draft.content)
     }
-}
-
-fn non_empty(value: &Option<String>) -> Option<&String> {
-    value.as_ref().filter(|s| !s.trim().is_empty())
 }
 
 /// 文本 size 统一按最终入库内容的 UTF-8 字节数计算。
@@ -238,14 +178,9 @@ pub fn build_item_with_settings(
     let mut is_sensitive = false;
     let draft = match payload {
         ClipboardPayload::Text(text) => {
-            // 先按大小选出表示：超限的大文本不必再跑密钥与自定义规则正则。
-            let draft = draft_from_text(text, capture, plain_only);
-            if draft.is_none() {
+            let Some((kind, content)) = text_representation(text, capture, plain_only) else {
                 return Ok(None);
-            }
-            if rules.matches(super::rules::RuleAction::Ignore, &text.text) {
-                return Ok(None);
-            }
+            };
             if contains_secret(&text.text)
                 || rules.matches(super::rules::RuleAction::Sensitive, &text.text)
             {
@@ -255,8 +190,14 @@ pub fn build_item_with_settings(
 
                 is_sensitive = true;
             }
-
-            draft
+            if rules.matches(super::rules::RuleAction::Ignore, &text.text) {
+                return Ok(None);
+            }
+            Some(match kind {
+                CaptureKind::Html => draft_text(&text.text, content, Some(ClipboardSubKind::Html)),
+                CaptureKind::Rtf => draft_text(&text.text, content, Some(ClipboardSubKind::Rtf)),
+                _ => draft_plain_text(content),
+            })
         }
         ClipboardPayload::Files(files) => {
             if !capture.files {
@@ -369,7 +310,7 @@ pub fn build_item_with_settings(
 
 /// 用采集的纯文本草稿重建内容字段；编辑保留用户输入及所有记录元数据。
 pub(crate) fn rewrite_text_content(item: &mut ClipboardItem, content: &str) {
-    let draft = draft_plain_text(content, Some(content.to_owned()), make_summary(content));
+    let draft = draft_plain_text(content);
     item.content_hash = draft_hash(&draft);
     item.content = draft.content;
     item.sub_kind = draft.sub_kind;

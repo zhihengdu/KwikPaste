@@ -6,31 +6,14 @@ use super::*;
 pub(super) struct SidebarTransition {
     start: Instant,
     openness: f32,
-    scroll_y: gpui::Pixels,
-}
-
-/// 优先保证父项可见，下面只计入同一屏放得下的子项。
-fn last_visible_child(handle: &ScrollHandle, index: usize, children: usize) -> usize {
-    let Some(parent) = handle.bounds_for_item(index) else {
-        return index;
-    };
-    let bottom = parent.top() + handle.bounds().size.height;
-    (index + 1..=index + children)
-        .take_while(|&child| {
-            handle
-                .bounds_for_item(child)
-                .is_some_and(|row| row.bottom() <= bottom)
-        })
-        .last()
-        .unwrap_or(index)
 }
 
 impl Preferences {
     /// 等菜单布局完成后再定位，避免使用上一次展开状态的行号。
-    fn reveal_nav_item(&self, index: usize, children: usize, window: &mut Window) {
+    fn reveal_nav_item(&self, index: usize, window: &mut Window) {
         let handle = self.sidebar_scroll.clone();
         window.on_next_frame(move |window, _| {
-            handle.scroll_to_item(last_visible_child(&handle, index, children));
+            handle.scroll_to_item(index);
             window.refresh();
         });
     }
@@ -48,32 +31,6 @@ impl Preferences {
 
         window.request_animation_frame();
         motion::ease_out(t)
-    }
-
-    /// 扩展是列表末组。过渡期间保留子项的占位，只平滑补偿收起后超出的滚动量。
-    fn slide_extension_scroll(
-        &self,
-        index: usize,
-        children: usize,
-        collapsed: bool,
-        progress: f32,
-    ) {
-        let Some(transition) = self.sidebar_transition else {
-            return;
-        };
-        let handle = &self.sidebar_scroll;
-        let last = last_visible_child(handle, index, children);
-        let Some(row) = handle.bounds_for_item(last) else {
-            return;
-        };
-        let from = transition.scroll_y;
-        let limit = (handle.bounds().bottom() - row.bottom()).min(px(0.));
-        let to = if collapsed {
-            from.max(limit)
-        } else {
-            from.min(limit)
-        };
-        handle.set_offset(gpui::point(px(0.), from + (to - from) * progress));
     }
 
     /// 列表分栏和搜索至少保留约 20 rem，极窄时只临时收起侧栏。
@@ -137,7 +94,6 @@ impl Preferences {
                         title: gpui::SharedString,
                         icon: PrefIcon,
                         selected: bool,
-                        nested: bool,
                         window: &mut Window| {
             let selection = motion::toggle(
                 (key.clone(), "selection"),
@@ -162,10 +118,6 @@ impl Preferences {
                 .pr(space(2.5))
                 .when(i18n::language() == i18n::Language::EnUs, |row| {
                     row.gap(space(1.5)).pr(space(1.))
-                })
-                .when(nested, |item| {
-                    item.pl(icon_inset + space(NESTED_NAV_INDENT).to_pixels(rem_size))
-                        .opacity(label_opacity)
                 })
                 .rounded(theme::radius::LG)
                 .kp_text(TextSize::Sm)
@@ -200,12 +152,11 @@ impl Preferences {
                         div()
                             .min_w_0()
                             .truncate()
-                            .when(!nested, |label| label.opacity(label_opacity))
+                            .opacity(label_opacity)
                             .child(title),
                     )
                 })
         };
-        let open_extension = self.open_extension(cx).map(|status| status.id);
         let mut nav = div()
             .id("preferences-sidebar-nav")
             .flex()
@@ -246,118 +197,22 @@ impl Preferences {
             }
             group = Some(tab.group);
             let id = tab.id;
-            let extensions = id == TabId::Extensions;
-            let pages = if extensions {
-                extensions::installed_pages(cx)
-            } else {
-                Vec::new()
-            };
-            let has_submenu = self.extension_nav_open && !pages.is_empty();
-            let submenu_open = has_submenu && show_labels;
-            if has_submenu && (collapsed || self.tab == TabId::Extensions) {
-                let children = if collapsed {
-                    0
-                } else {
-                    pages
-                        .iter()
-                        .position(|id| Some(id) == open_extension.as_ref())
-                        .map_or(pages.len(), |position| position + 1)
-                };
-                self.slide_extension_scroll(index, children, collapsed, progress);
-            }
-            // 二级菜单收起时，打开的扩展页由「扩展」本身显示选中。
-            let selected =
-                !searching && id == self.tab && !(open_extension.is_some() && submenu_open);
-            let mut item = nav_item(
+            let selected = !searching && id == self.tab;
+            let item = nav_item(
                 id.key().into(),
                 text::tab_title_of(tab),
                 tab.icon,
                 selected,
-                false,
                 window,
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.navigate_to(id, None, window, cx);
             }));
-            if !pages.is_empty() && show_labels {
-                let expansion = motion::toggle(
-                    "extensions-chevron",
-                    submenu_open,
-                    theme::motion::FAST,
-                    window,
-                    cx,
-                );
-                let child_count = pages.len();
-                let label = i18n::t(if submenu_open {
-                    "preferences:sidebar.collapseExtensions"
-                } else {
-                    "preferences:sidebar.expandExtensions"
-                });
-                item = item.child(
-                    div()
-                        .id("preferences-extensions-submenu")
-                        .role(Role::Button)
-                        .aria_label(label)
-                        .aria_expanded(submenu_open)
-                        .tab_index(0)
-                        .focus_visible(|style| style.bg(tokens.fill.strong))
-                        .ml_auto()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .size(rems(1.5))
-                        .rounded(theme::radius::SM)
-                        .opacity(label_opacity)
-                        .text_color(tokens.text.muted)
-                        .hover(|style| {
-                            style
-                                .bg(tokens.fill.default)
-                                .text_color(tokens.text.primary)
-                        })
-                        .child(Icon::new(IconName::ChevronDown).size(rems(0.875)).rotate(
-                            gpui::radians((expansion - 1.) * std::f32::consts::FRAC_PI_2),
-                        ))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.extension_nav_open = !this.extension_nav_open;
-                            if this.extension_nav_open {
-                                this.reveal_nav_item(index, child_count, window);
-                            }
-                            cx.notify();
-                        })),
-                );
-            }
             if reveal && selected {
-                self.reveal_nav_item(index, if submenu_open { pages.len() } else { 0 }, window);
+                self.reveal_nav_item(index, window);
             }
             nav = nav.child(item);
             index += 1;
-            if !has_submenu || (collapsed && self.sidebar_transition.is_none()) {
-                continue;
-            }
-            // 已安装的扩展各占一个二级项，点开是它自己的设置页。
-            for extension in pages {
-                let selected = !searching && open_extension.as_deref() == Some(extension.as_str());
-                if reveal && selected {
-                    self.reveal_nav_item(index, 0, window);
-                }
-                index += 1;
-                nav = nav.child(
-                    nav_item(
-                        gpui::SharedString::from(format!("extension-page-{extension}")).into(),
-                        extensions::name(&extension),
-                        extensions::icon(&extension),
-                        selected,
-                        true,
-                        window,
-                    )
-                    .when(!show_labels, |item| item.invisible())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_extension_page(extension.clone(), window, cx);
-                    })),
-                );
-            }
         }
         let (toggle_icon, toggle_label) = if collapsed {
             (
@@ -382,7 +237,6 @@ impl Preferences {
             this.sidebar_transition = (!cx.reduce_motion()).then(|| SidebarTransition {
                 start: Instant::now(),
                 openness,
-                scroll_y: this.sidebar_scroll.offset().y,
             });
             if this.search_expanded {
                 this.search_expanded = false;
@@ -432,9 +286,9 @@ impl Preferences {
                         .child(
                             div()
                                 .whitespace_nowrap()
-                                .kp_text(TextSize::Base)
+                                .kp_text(TextSize::Sm)
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .child("KwikPaste"),
+                                .child("KwikPaste Lite"),
                         ),
                 )
             })
@@ -490,7 +344,6 @@ impl Preferences {
             text::tab_title(TabId::About),
             PrefIcon::Info,
             !searching && self.tab == TabId::About,
-            false,
             window,
         )
         .when(

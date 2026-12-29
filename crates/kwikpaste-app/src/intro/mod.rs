@@ -150,6 +150,7 @@ impl Page {
     }
 
     /// 整页在画面里的程度，0–1。
+    #[cfg(target_os = "windows")]
     pub fn presence(&mut self, window: &Window) -> f32 {
         self.presence.sample(window).clamp(0., 1.)
     }

@@ -238,7 +238,6 @@ impl Preferences {
             self.changes.close_on_success = true;
             return false;
         }
-        self.abandon_remote_code(cx);
         true
     }
 
@@ -393,7 +392,6 @@ impl Preferences {
         let delta = SettingsDelta::from_patch(patch);
         self.sync_settings(&delta, window, cx);
         if std::mem::take(&mut self.changes.close_on_success) && saved {
-            self.abandon_remote_code(cx);
             cx.defer_in(window, |_, window, _| window.remove_window());
         } else if !saved {
             if self.tab != TabId::Data || !self.search_query.is_empty() {

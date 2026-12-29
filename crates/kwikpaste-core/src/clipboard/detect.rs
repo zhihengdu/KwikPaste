@@ -11,13 +11,13 @@ use crate::db::models::ClipboardSubKind;
 
 /// URL：要求带协议头（http/https/ftp/file）或 `www.` 开头的单行串。
 /// 规则保持收紧，避免把任意带点的词误判为链接。
-static URL_RE: LazyLock<Regex> = LazyLock::new(|| {
+pub(super) static URL_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(https?|ftp|file)://[^\s]+$|^www\.[^\s]+\.[^\s]+$")
         .expect("invalid URL regex")
 });
 
 /// Email：本地部分允许字母、数字、中文及 `.` `+` `_` `-` `%`（RFC 5321 常见字符）。
-static EMAIL_RE: LazyLock<Regex> = LazyLock::new(|| {
+pub(super) static EMAIL_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^[A-Za-z0-9._%+\-\u{4e00}-\u{9fa5}]+@[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)+$")
         .expect("invalid email regex")
 });

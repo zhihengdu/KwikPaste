@@ -22,9 +22,8 @@ use crate::paths::CorePaths;
 use super::delta::SettingsDelta;
 use super::lenient::{self, SettingsLoadReport};
 use super::model::{
-    History, LanSync, Language, RetentionRule, Settings, LAN_SYNC_DEVICE_NAME_MAX_CHARS,
-    LAN_SYNC_MAX_IMAGE_MB_MAX, LAN_SYNC_MAX_IMAGE_MB_MIN, MAX_RETENTION_RULES,
-    WINDOW_OPEN_GROUP_PREFIX, WINDOW_OPEN_SELECTION_ALL, WINDOW_OPEN_SELECTION_PRESERVE,
+    History, Language, RetentionRule, Settings, MAX_RETENTION_RULES, WINDOW_OPEN_GROUP_PREFIX,
+    WINDOW_OPEN_SELECTION_ALL, WINDOW_OPEN_SELECTION_PRESERVE,
 };
 
 const FILENAME: &str = "settings.json";
@@ -79,6 +78,7 @@ impl SettingsStore {
                 (settings, SettingsLoadReport::default())
             }
         };
+        current.clipboard.compiled_rules();
         log::info!("settings store ready at {path:?}");
 
         Ok(Self {
@@ -91,6 +91,16 @@ impl SettingsStore {
 
     pub fn snapshot(&self) -> Settings {
         self.current.read().expect("settings poisoned").clone()
+    }
+
+    /// 复制完成时只需要提示音选项，不再复制包含全部文本规则的设置快照。
+    pub(crate) fn copy_feedback(&self) -> super::model::Feedback {
+        self.current
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clipboard
+            .feedback
+            .clone()
     }
 
     /// 最近一次从磁盘读取设置时，哪些字段没有采用文件原值。
@@ -133,7 +143,7 @@ impl SettingsStore {
         self.commit_update(&mut guard, next, &delta)
     }
 
-    /// 用户确认期间可能从同步或备份载入了另一份策略。在同一把写锁内检查基线并提交预演过的完整策略。
+    /// 用户确认期间可能从备份载入了另一份策略。在同一把写锁内检查基线并提交预演过的完整策略。
     pub(crate) fn apply_reviewed_history(
         &self,
         base: &History,
@@ -153,10 +163,16 @@ impl SettingsStore {
     fn commit_update(
         &self,
         current: &mut Settings,
-        next: Settings,
+        mut next: Settings,
         delta: &SettingsDelta,
     ) -> Result<Settings> {
         validate_settings(&next)?;
+        next.clipboard.rule_cache = if next.clipboard.custom_rules == current.clipboard.custom_rules
+        {
+            current.clipboard.rule_cache.clone()
+        } else {
+            prepare_rules(&next, Some(&current.clipboard))?
+        };
         self.persist(&self.path(), &next, delta)?;
         *current = next.clone();
         Ok(next)
@@ -191,6 +207,7 @@ impl SettingsStore {
             }
         };
 
+        current.clipboard.compiled_rules();
         *self.path.write().expect("settings path poisoned") = path;
         *self.current.write().expect("settings poisoned") = current.clone();
         *self.disk() = DiskState::loaded(report);
@@ -301,7 +318,7 @@ fn write_atomic(path: &Path, settings: &impl serde::Serialize) -> Result<()> {
             .with_context(|| format!("failed to create tmp settings at {tmp:?}"))?;
         file.write_all(json.as_bytes())
             .with_context(|| format!("failed to write tmp settings at {tmp:?}"))?;
-        file.sync_all().ok();
+        file.sync_all().context("failed to flush settings")?;
     }
     fs::rename(&tmp, path)
         .with_context(|| format!("failed to promote tmp settings to {path:?}"))?;
@@ -316,17 +333,23 @@ pub(crate) fn read_replacement(path: &Path) -> Result<Settings> {
     next.clipboard.window.add_link_to_released_group_bar();
 
     validate_settings(&next)?;
+    next.clipboard.rule_cache = prepare_rules(&next, Some(&super::Clipboard::default()))?;
     Ok(next)
+}
+
+/// 只在规则有变化时构建；写盘失败的候选版本不会发布给监听线程。
+fn prepare_rules(
+    settings: &Settings,
+    previous: Option<&super::Clipboard>,
+) -> Result<crate::clipboard::rules::RuleCache> {
+    crate::clipboard::rules::RuleCache::prepare(&settings.clipboard, previous)
+        .map_err(|err| AppError::Other(anyhow::anyhow!(err.message(settings.appearance.language))))
 }
 
 /// 校验设置之间的跨字段约束，避免非法配置写入磁盘。
 fn validate_settings(settings: &Settings) -> Result<()> {
     validate_window_open_group(&settings.clipboard.window.select_group_on_open)?;
     validate_retention_rules(&settings.clipboard.history.rules)?;
-    crate::clipboard::rules::validate_rules(&settings.clipboard.custom_rules).map_err(|error| {
-        AppError::Other(anyhow::anyhow!(error.message(settings.appearance.language)))
-    })?;
-    validate_lan_sync(&settings.sync.lan)?;
     super::panel::validate_panel_shortcuts(&settings.shortcuts)?;
 
     let mut shortcuts = std::collections::HashSet::new();
@@ -383,23 +406,6 @@ fn validate_retention_rules(rules: &[RetentionRule]) -> Result<()> {
                 "cleanup rule ids must be unique and non-empty"
             )));
         }
-    }
-
-    Ok(())
-}
-
-/// 校验局域网同步：设备名会进 mDNS 广播和对端界面，限制长度；图片上限限定在可控范围。
-fn validate_lan_sync(lan: &LanSync) -> Result<()> {
-    if lan.device_name.chars().count() > LAN_SYNC_DEVICE_NAME_MAX_CHARS {
-        return Err(AppError::Other(anyhow::anyhow!(
-            "device name must be at most {LAN_SYNC_DEVICE_NAME_MAX_CHARS} characters"
-        )));
-    }
-
-    if !(LAN_SYNC_MAX_IMAGE_MB_MIN..=LAN_SYNC_MAX_IMAGE_MB_MAX).contains(&lan.max_image_mb) {
-        return Err(AppError::Other(anyhow::anyhow!(
-            "image size limit must be between {LAN_SYNC_MAX_IMAGE_MB_MIN} and {LAN_SYNC_MAX_IMAGE_MB_MAX} MB"
-        )));
     }
 
     Ok(())
@@ -551,36 +557,36 @@ mod tests {
     }
 
     #[test]
-    fn old_settings_without_extensions_load_with_additive_defaults() -> anyhow::Result<()> {
+    fn obsolete_services_are_ignored_on_upgrade() -> anyhow::Result<()> {
         let fixture = crate::testing::Fixture::new();
         let old = serde_json::json!({
             "general": {"trayIcon": false},
-            "sync": {"lan": {"enabled": false}},
+            "shortcuts": {"openClipboard": "Control+F10", "screenshot": "Alt+A", "panel": {"translateSelected": "secondary-l", "copySelected": "secondary-y"}},
+            "sync": {"lan":{"enabled":true},"remote":{"enabled":true}},
+            "extensions": {"translate":{},"wetype":{}},
             "clipboard": {"capture": {"text": true}}
         });
         let config = fixture.paths.config_dir()?;
         std::fs::create_dir_all(&config)?;
         std::fs::write(config.join("settings.json"), serde_json::to_vec(&old)?)?;
         let core = fixture.start();
-        assert_eq!(
-            core.settings().extensions.wetype,
-            crate::settings::WeTypeSettings::default()
-        );
-        assert_eq!(
-            core.settings().extensions.translate,
-            crate::settings::TranslateSettings::default()
-        );
-        assert_eq!(
-            serde_json::to_value(crate::settings::TranslateSettings::default())?,
-            serde_json::json!({
-                "engine": "free",
-                "firstLanguage": "",
-                "secondLanguage": "",
-                "showOnCards": true,
-                "auto": false
-            })
-        );
+        assert!(serde_json::to_value(core.settings())?.get("sync").is_none());
+        assert!(serde_json::to_value(core.settings())?
+            .get("extensions")
+            .is_none());
         assert!(!core.settings().general.tray_icon);
+        let after = crate::testing::block_on(
+            core.update_settings(serde_json::json!({"general":{"trayIcon":true}})),
+        )?;
+        assert_eq!(after.shortcuts.open_clipboard, "Control+F10");
+        assert_eq!(
+            after
+                .shortcuts
+                .panel
+                .get("copySelected")
+                .map(String::as_str),
+            Some("secondary-y")
+        );
         crate::testing::block_on(core.shutdown())?;
         Ok(())
     }
@@ -745,27 +751,6 @@ mod tests {
             parsed.clipboard.window.select_group_on_open,
             crate::settings::WINDOW_OPEN_SELECTION_ALL
         );
-    }
-
-    #[test]
-    fn released_screenshot_settings_gain_capsule_without_changing_history() {
-        use crate::settings::ScreenshotToolbarLayout::*;
-
-        let mut settings: Settings =
-            serde_json::from_str(r#"{"extensions":{"screenshot":{"storeHistory":true}}}"#).unwrap();
-        assert_eq!(settings.extensions.screenshot.toolbar_layout, Capsule);
-        for (layout, key) in [
-            (Capsule, "capsule"),
-            (Grouped, "grouped"),
-            (Stacked, "stacked"),
-        ] {
-            settings.extensions.screenshot.toolbar_layout = layout;
-            let value = serde_json::to_value(&settings).unwrap();
-            assert_eq!(value["extensions"]["screenshot"]["toolbarLayout"], key);
-            let restored: Settings = serde_json::from_value(value).unwrap();
-            assert_eq!(restored.extensions.screenshot.toolbar_layout, layout);
-            assert!(restored.extensions.screenshot.store_history);
-        }
     }
 
     #[test]

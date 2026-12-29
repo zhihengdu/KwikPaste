@@ -11,7 +11,6 @@ homepage.workspace = true
 publish.workspace = true
 
 [dependencies]
-kwikpaste-ext-protocol = { path = "../kwikpaste-ext-protocol" }
 anyhow.workspace = true
 argon2.workspace = true
 base64.workspace = true
@@ -24,44 +23,33 @@ fancy-regex.workspace = true
 file_icon_provider.workspace = true
 flate2.workspace = true
 html5ever = "0.27"
-if-addrs.workspace = true
 # 单图文件记录的宽高与缩略图要读常见图片格式；这些解码器 clipboard-rs 的默认特性已经打开，这里写明依赖。
 image = { workspace = true, features = ["bmp", "gif", "ico", "jpeg", "tiff", "webp"] }
 log.workspace = true
 markup5ever_rcdom = "0.3"
-mdns-sd.workspace = true
 rand.workspace = true
 regex.workspace = true
-# 远程同步的 HTTP 客户端，与 kwikpaste-updater 同样只用系统 TLS 和系统代理。
-reqwest = { workspace = true, features = ["native-tls", "system-proxy"] }
 rqrr = { version = "0.11", default-features = false }
 rust_xlsxwriter.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-snow.workspace = true
-socket2.workspace = true
-spake2.workspace = true
 sqlx.workspace = true
 tar.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "net", "io-util", "macros"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
 unicode-segmentation.workspace = true
 uuid.workspace = true
 walkdir.workspace = true
-# 远程同步的图片有损压缩（libwebp）；image 自带的 WebP 编码器只有无损。不要 image 集成。
-webp = { version = "0.3", default-features = false }
 zeroize.workspace = true
 zip.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # 图片写回要同时放原始 PNG 和 CF_DIB，clipboard-rs 的接口做不到。
 clipboard-win.workspace = true
-# 局域网同步身份绑定这台电脑：读 MachineGuid。
-windows-registry.workspace = true
 # exe 图标直接从资源里取（PrivateExtractIconsW），不经 Shell 命名空间，省下常驻的几 MB。
-windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_System_ProcessStatus", "Win32_System_SystemInformation"] }
+windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_JobObjects"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc.workspace = true

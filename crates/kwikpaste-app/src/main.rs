@@ -8,8 +8,6 @@ mod health;
 mod i18n;
 mod identity;
 mod intro;
-#[cfg(target_os = "windows")]
-mod ocr_memory;
 mod platform;
 mod preferences;
 mod selftest;
@@ -32,10 +30,6 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     platform::feedback::mark_started();
-    #[cfg(target_os = "windows")]
-    if ocr_memory::run_if_requested()? {
-        return Ok(());
-    }
     if health::run_watchdog_if_requested() {
         return Ok(());
     }

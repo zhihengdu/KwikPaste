@@ -23,7 +23,6 @@ const SECTIONS: [(&str, &[PanelAction]); 3] = [
             PanelAction::ViewImage,
             PanelAction::CopySelected,
             PanelAction::SplitSelected,
-            PanelAction::TranslateSelected,
             PanelAction::OpenSelected,
             PanelAction::NoteSelected,
             PanelAction::EditContent,
@@ -132,7 +131,6 @@ pub fn show(window: &mut Window, cx: &mut Context<ClipboardPanel>) {
 fn content(window: &mut Window, cx: &mut App) -> AnyElement {
     let tokens = theme::semantic(cx);
     let settings = core_host::core(cx).map_or_else(Settings::default, |core| core.settings());
-    let translate = core_host::core(cx).is_some_and(|core| core.translate_enabled());
 
     // 首屏按完整的单行快捷键分配高度，长文案依然允许换行和滚动。
     let rem = window.rem_size();
@@ -159,9 +157,7 @@ fn content(window: &mut Window, cx: &mut App) -> AnyElement {
                         .kp_text(TextSize::Xs)
                         .text_color(tokens.text.secondary)
                         .child(t(title));
-                    let listed = actions.iter().filter(move |action| {
-                        translate || **action != PanelAction::TranslateSelected
-                    });
+                    let listed = actions.iter();
                     let rows = listed.enumerate().map(|(index, action)| {
                         // 用户改过的按键照设置显示，键名换成平台写法（Windows `Ctrl`、macOS `⌘`），行间细分隔线。
                         let keys = keys_of(&settings, *action);

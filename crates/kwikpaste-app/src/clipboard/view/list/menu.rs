@@ -181,7 +181,6 @@ impl ClipboardList {
             MenuAction::PasteImageAsFile => self.paste_image_file(id, cx),
             MenuAction::PasteAsPlainText | MenuAction::PasteAsPath => self.paste_item(id, true, cx),
             MenuAction::Copy => self.copy(id, false, None, window, cx),
-            MenuAction::CopyImageText => self.copy_image_text(id, window, cx),
             MenuAction::ViewImage => self.view_image(id, cx),
             MenuAction::PinToScreen => self.pin_to_screen(&item, cx),
             MenuAction::SaveImage => {
@@ -189,9 +188,6 @@ impl ClipboardList {
                 save_image(self.source.image_save(id), window, cx);
             }
             MenuAction::SplitWords => self.split(&item, cx),
-            MenuAction::Translate => self.translate(id, window, cx),
-            MenuAction::CopyTranslation => self.copy_translation(id, window, cx),
-            MenuAction::PasteTranslation => self.paste_translation(id, cx),
             MenuAction::OpenLink => self.open(id, OpenTarget::Link, window, cx),
             MenuAction::SendEmail => self.open(id, OpenTarget::Email, window, cx),
             MenuAction::RevealInFinder | MenuAction::RevealInExplorer => {

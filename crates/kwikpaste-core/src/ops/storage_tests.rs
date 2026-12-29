@@ -58,15 +58,10 @@ fn change_and_reset_storage_location_move_data_and_rebase_every_store() {
     let sync_identity = fixture.paths.sync_dir().join("identity.json");
     fs::create_dir_all(sync_identity.parent().unwrap()).unwrap();
     fs::write(&sync_identity, b"{}").unwrap();
-    let staged = fixture.root().join("staged-ocr");
-    fs::write(&staged, b"disabled fixture extension").unwrap();
-    block_on(core.install_extension("ocr", "1.0.0", crate::extensions::OCR_PROTOCOL, &staged))
-        .unwrap();
-    block_on(core.set_extension_enabled("ocr", false)).unwrap();
     let ext_dir = fixture.paths.extensions_dir();
-    let ext_exe = ext_dir
-        .join("ocr/1.0.0")
-        .join(crate::extensions::executable_name("ocr").unwrap());
+    let ext_exe = ext_dir.join("ocr/legacy.exe");
+    fs::create_dir_all(ext_dir.join("ocr/state")).unwrap();
+    fs::write(&ext_exe, b"legacy").unwrap();
     fs::write(ext_dir.join("ocr/state/data"), b"machine-local").unwrap();
 
     block_on(core.update_settings(json!({"appearance": {"theme": "dark"}}))).unwrap();
@@ -97,7 +92,6 @@ fn change_and_reset_storage_location_move_data_and_rebase_every_store() {
         b"machine-local"
     );
     assert!(!custom.join("extensions").exists());
-    assert!(!core.installed_extensions()["ocr"].enabled);
     assert!(sync_identity.is_file());
 
     let listed = block_on(core.list_items(ClipboardItemQuery::default())).unwrap();

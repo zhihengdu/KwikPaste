@@ -80,13 +80,6 @@ zeroize = "1"
 zip = { version = "4.6", default-features = false, features = ["deflate"] }
 # kwikpaste-core 的可读导出（Excel），与 src-tauri 相同。
 rust_xlsxwriter = "0.99"
-# kwikpaste-core 的局域网同步：mDNS 发现 + Noise 加密通道 + SPAKE2 配对码握手，与 src-tauri 相同。
-# snow 不开 std：它的 std 特性会连带打开 ring，把 ring 重新编进安装包。
-if-addrs = "0.15"
-mdns-sd = { version = "0.21", default-features = false, features = ["logging"] }
-snow = { version = "0.10", default-features = false, features = ["use-chacha20poly1305", "use-blake2", "use-curve25519", "use-getrandom"] }
-spake2 = "0.4"
-
 # kwikpaste-updater：2.x 自带的更新器（v2 清单、minisign 验签、三种安装交接、使用统计、公告）。
 # reqwest 关掉默认特性（默认是 rustls + aws-lc-rs），成员 crate 里显式打开 native-tls 与 system-proxy，
 # TLS 走系统实现，不把 rustls / ring 编进安装包。
@@ -105,20 +98,13 @@ tar = "0.4"
 blake2 = "0.10"
 ed25519-dalek = "2"
 
-# 局域网同步 v2：IPv6 监听要显式设 IPV6_V6ONLY，与同端口的 IPv4 监听并存（tokio 已经依赖它）。
-socket2 = "0.6"
-
 # kwikpaste-os 在 macOS 上注入 ⌘V（CGEvent），与 GPUI 用的是同一个 crate。
 objc2-core-graphics = { version = "0.3", default-features = false }
 # macOS NSVisualEffectView 的内容层圆角。
 objc2-quartz-core = { version = "0.3", default-features = false }
 # macOS 上查字体带不带中文，与 objc2-app-kit 依赖的是同一个 crate。
 objc2-core-text = { version = "0.3", default-features = false }
-# 截图扩展在 macOS 上用 ScreenCaptureKit 截屏（每块屏一个 SCStream 取一帧），与 GPUI 用的是同一系 crate。
 objc2-core-foundation = { version = "0.3", default-features = false }
-objc2-core-media = { version = "0.3", default-features = false }
-objc2-core-video = { version = "0.3", default-features = false }
-objc2-screen-capture-kit = { version = "0.3", default-features = false }
 
 # kwikpaste-app 的 build.rs：给 Windows exe 嵌图标组（ID 1）和 VERSIONINFO。GPUI 也用它嵌 manifest，同一版本。
 embed-resource = "3"

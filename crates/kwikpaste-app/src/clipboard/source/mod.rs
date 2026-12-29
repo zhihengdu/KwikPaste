@@ -16,7 +16,6 @@ use std::{path::PathBuf, sync::Arc};
 use futures::future::BoxFuture;
 use kwikpaste_core::{
     db::models::ClipboardItemSort,
-    ocr::ImageTextLine,
     ops::{ReorderAnchor, ReorderSection},
     settings::Settings,
 };
@@ -55,7 +54,6 @@ pub use kwikpaste_core::presenter::{
     ClipboardPreviewPayload as PreviewPayload, PreviewContentMetrics,
 };
 pub use kwikpaste_core::settings::PreviewTextView;
-pub use kwikpaste_core::translate::TranslationView;
 
 /// 预览窗的数据（core `preview_payload`）与定尺寸用的内容度量（core `preview_metrics`）。
 #[derive(Clone, Debug)]
@@ -111,26 +109,6 @@ pub trait ClipboardSource: Send + Sync + 'static {
 
     /// 写回剪贴板（不粘贴）。返回设置是否要求随后隐藏窗口。
     fn copy(&self, id: Arc<str>, plain: bool) -> BoxFuture<'static, anyhow::Result<bool>>;
-
-    /// 把图片识别出的文字写回剪贴板；夹具没有识别文字，真实数据源转给 core。
-    fn copy_image_text(&self, _id: Arc<str>) -> BoxFuture<'static, anyhow::Result<bool>> {
-        Box::pin(async { anyhow::bail!("image text is unavailable for this source") })
-    }
-
-    /// 翻译一条记录，已有译文时是重新翻译；结果经 core 的 `TranslationChanged` 回来。夹具没有翻译。
-    fn translate(&self, _id: Arc<str>) -> BoxFuture<'static, anyhow::Result<()>> {
-        Box::pin(async { anyhow::bail!("translation is unavailable for this source") })
-    }
-
-    /// 把译文写回剪贴板。返回设置是否要求随后隐藏窗口。
-    fn copy_translation(&self, _id: Arc<str>) -> BoxFuture<'static, anyhow::Result<bool>> {
-        Box::pin(async { anyhow::bail!("translation is unavailable for this source") })
-    }
-
-    /// 预览窗用的译文全文和翻译状态。夹具没有翻译。
-    fn translation(&self, _id: Arc<str>) -> BoxFuture<'static, anyhow::Result<TranslationView>> {
-        Box::pin(async { Ok(TranslationView::default()) })
-    }
 
     /// 翻转收藏，返回新状态。
     fn toggle_favorite(&self, id: Arc<str>) -> BoxFuture<'static, anyhow::Result<bool>>;
@@ -223,24 +201,6 @@ pub trait ClipboardSource: Send + Sync + 'static {
 
     /// 预览窗的数据与内容度量；记录已经不在时为 `None`。
     fn preview(&self, id: Arc<str>) -> BoxFuture<'static, anyhow::Result<Option<Preview>>>;
-
-    /// 图片识别出的文字按文本记录的样子给预览窗（纯文本 / 选词视图）；没有识别文字时为 `None`。
-    /// 夹具没有识别文字。
-    fn image_text_preview(
-        &self,
-        _id: Arc<str>,
-    ) -> BoxFuture<'static, anyhow::Result<Option<Preview>>> {
-        Box::pin(async { Ok(None) })
-    }
-
-    /// 图片识别出的各行文字和位置，给大图预览的文字层。还没识别好时为 `None`：core 会先识别这张图，
-    /// 识别完发 `OcrChanged`。夹具没有识别文字。
-    fn image_text_lines(
-        &self,
-        _id: Arc<str>,
-    ) -> BoxFuture<'static, anyhow::Result<Option<Vec<ImageTextLine>>>> {
-        Box::pin(async { Ok(None) })
-    }
 
     /// 改预览文本的展示方式（设置 `clipboard.preview.textView`）。
     fn set_preview_text_view(

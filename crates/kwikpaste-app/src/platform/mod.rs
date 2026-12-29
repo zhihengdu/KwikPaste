@@ -45,7 +45,6 @@ mod panel;
 pub mod paste;
 mod probe;
 mod probe_view;
-mod screenshot;
 mod seed;
 mod settings;
 mod system;
@@ -67,12 +66,12 @@ mod native;
 #[path = "native_windows.rs"]
 mod native;
 
+#[cfg(target_os = "windows")]
 use std::{
     cell::{Cell, RefCell},
-    path::PathBuf,
-    rc::Rc,
     time::Duration,
 };
+use std::{path::PathBuf, rc::Rc};
 
 use anyhow::Context as _;
 use gpui::{

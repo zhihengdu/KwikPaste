@@ -1,7 +1,5 @@
 {
   "about": {
-    "checkUpdates": "检查更新",
-    "latest": "已是最新版本",
     "portable": "便携版"
   },
   "autoGroup": {
@@ -99,18 +97,18 @@
   "customRules": {
     "action": "动作",
     "actions": {
-      "ignore": "不记录",
+      "ignore": "排除",
       "sensitive": "敏感内容",
-      "snippet": "快捷信息"
+      "snippet": "快捷信息",
+      "include": "收录"
     },
     "add": "添加规则",
     "delete": "删除",
     "edit": "编辑规则",
-    "empty": "还没有文本匹配规则",
+    "cleanup": "历史清理设置",
     "fromTemplate": "从模板添加",
-    "matches": "匹配 {{count}} 处",
     "name": "名称",
-    "pattern": "正则表达式",
+    "pattern": "匹配表达式",
     "templates": {
       "identity": "身份证号",
       "ipv4": "IPv4 地址",
@@ -119,178 +117,63 @@
       "ticket": "工单号",
       "tracking": "快递单号"
     },
-    "test": "测试文本"
-  },
-  "extensions": {
-    "catalog": {
-      "checked": "已重新检查可用版本",
-      "failed": "无法获取扩展目录，请检查网络后重试。",
-      "installed": "已安装",
-      "loading": "正在检查可用版本…",
-      "modelsUnavailable": "暂时没有可下载的识别模型。",
-      "more": "更多扩展",
-      "notAvailable": "暂无可用版本",
-      "offline": "离线模式已开启，扩展无法下载或更新。",
-      "partial": "部分扩展暂时没有可安装的版本。",
-      "retry": "重新获取扩展目录",
-      "retryFailed": "扩展目录仍无法加载",
-      "service": "扩展服务暂不可用。",
-      "unavailable": "暂时没有可安装的版本，仍可查看扩展介绍。",
-      "viewSettings": "查看设置"
+    "test": "测试文本",
+    "builtins": {
+      "uuid": "UUID",
+      "json": "JSON",
+      "sql": "SQL",
+      "command": "命令行指令",
+      "stack": "错误堆栈",
+      "log": "多行日志",
+      "markdown": "Markdown",
+      "code": "通用代码",
+      "url": "URL",
+      "email": "邮箱",
+      "ip": "IP 地址",
+      "domain": "域名",
+      "windowsPath": "Windows 路径",
+      "macPath": "macOS 路径",
+      "dateTime": "日期与时间",
+      "commit": "Git 提交哈希",
+      "base64": "Base64 候选",
+      "userId": "用户标识 / 业务 ID",
+      "digits": "纯数字",
+      "letters": "纯英文字母",
+      "mixed": "字母数字混合编号",
+      "snake": "下划线命名",
+      "camel": "驼峰命名",
+      "kebab": "短横线命名",
+      "text": "普通文本（兜底）"
     },
-    "details": {
-      "feature": "功能",
-      "how": "实现方式",
-      "privacy": "隐私"
+    "modes": {
+      "detect": "内置识别",
+      "exact": "完整匹配",
+      "contains": "包含",
+      "prefix": "前缀",
+      "suffix": "后缀",
+      "regex": "正则表达式",
+      "legacy": "旧版正则"
     },
-    "downloading": "正在下载 {{percent}}%",
-    "enable": "启用{{name}}",
-    "install": "安装",
-    "installing": "正在安装…",
-    "ocr": {
-      "description": "识别图片里的文字，用于搜索和复制。",
-      "feature": "复制图片后自动识别其中的文字。之后可以用文字搜到这张图片，在右键菜单里「复制图中文字」，或在预览里切换到「文字」挑选部分文字复制。",
-      "how": "使用系统自带的文字识别：Windows 上是 Windows.Media.Ocr，macOS 上是 Vision 框架。识别在单独的后台进程里进行，有新图片时才启动，处理完自动退出，不常驻内存。能识别哪些语言取决于系统安装的语言包。还可以另外下载 PP-OCRv6 识别引擎，在 Windows 上比系统识别更准。",
-      "name": "图片文字识别",
-      "privacy": "识别全部在本机完成，图片和识别出的文字都不会上传。",
-      "uninstallContent": "卸载后不再识别新图片，已识别的文字会保留。"
-    },
-    "ocrModelUninstallContent": "要卸载「{{name}}」吗？已识别的文字会保留。",
-    "ocrModelUninstallTitle": "卸载识别模型",
-    "retry": "重试",
-    "screenshot": {
-      "captureFailed": "截屏失败",
-      "description": "框选屏幕上的一块区域，标注后复制、保存或贴到屏幕，也能长截图、识别文字或翻译。",
-      "extensionOpen": "查看",
-      "feature": "按快捷键后屏幕定格，框选区域或单击选中窗口，可以标注后复制、保存或贴到屏幕，也可以长截图。截完图还能识别文字，或把译文直接盖在原文上。",
-      "how": "截图和标注在本机运行。Windows x64 版用 PP-OCRv6 模型识别截图文字，macOS 默认用系统的 Vision 框架，也可以改用 PP-OCRv6，识别出的文字再交给翻译扩展。macOS 截图需要 12.3 或更高版本。",
-      "name": "截图",
-      "needsMac": "需要 macOS 12.3 或更新版本",
-      "openSettings": "打开系统设置",
-      "permission": "截图需要屏幕录制权限。请在「系统设置 → 隐私与安全性 → 屏幕录制」里打开快贴，然后重新启动快贴。",
-      "privacy": "截图只在本机处理，默认不保存。翻译时只把识别出的文字发给「翻译」扩展里选择的服务，图片本身不上传。",
-      "recognition": "识别截图文字",
-      "recognitionDisabled": "图片文字识别扩展已停用，启用后即可识别和翻译截图。",
-      "recognitionGroup": "文字识别与翻译",
-      "recognitionMissing": "识别和翻译截图需要安装并启用图片文字识别扩展。",
-      "recognitionSystem": "使用系统自带的文字识别，无需下载模型。",
-      "storeHistory": "截图存入剪贴板历史",
-      "storeHistoryDescription": "每次截图都存成一条图片记录，识别出的文字跟着它，之后能用文字搜到。关闭时只有复制出去的内容进历史。",
-      "toolbarCapsule": "常用操作放在一行。点「标注」选工具，点「更多」撤销、重做或截长图。",
-      "toolbarGrouped": "标注、撤销和截图操作在同一行，所有工具都能直接点选。",
-      "toolbarStacked": "上排标注和撤销，下排截图操作，适合频繁标注或选区较窄时使用。",
-      "toolbarTitle": "截图工具栏",
-      "toolbarUpdate": "选择会保留。请先在扩展管理中更新截图扩展，才能使用新工具栏。",
-      "translate": "翻译语言和服务",
-      "translateDisabled": "翻译扩展已停用，启用后即可翻译截图。",
-      "translateMissing": "翻译截图需要安装并启用翻译扩展。",
-      "translateSummary": "{{first}} ⇄ {{second}} · {{engine}}",
-      "uninstallContent": "卸载后截图快捷键不再生效，已存入历史的截图和识别出的文字会保留。"
-    },
-    "settings": "设置",
-    "stateDisabled": "已停用",
-    "stateEnabled": "已启用",
-    "translate": {
-      "ai": {
-        "apiKey": "API Key",
-        "baseUrl": "接口地址",
-        "baseUrlDescription": "兼容 OpenAI 格式的接口地址，不含 /chat/completions。",
-        "model": "模型",
-        "modelDescription": "建议用 flash、lite 一类的快速模型，会思考的模型更慢。",
-        "preset": "预设",
-        "presetDescription": "选择预设会填入地址和模型。混元与其他服务之间切换时需重新填写密钥。",
-        "presets": {
-          "bailian": "阿里云百炼",
-          "custom": "自定义",
-          "deepseek": "DeepSeek",
-          "hyLite": "腾讯混元翻译 Lite",
-          "hyPlus": "腾讯混元翻译 Plus",
-          "hyPro": "腾讯混元翻译 Pro",
-          "ollama": "Ollama（本机）",
-          "siliconflow": "硅基流动",
-          "zhipu": "智谱"
-        },
-        "prompt": "提示词",
-        "promptDescription": "留空使用内置提示词，混元翻译预设会启用截图流式翻译。自定义提示词中的 {to} 会换成目标语言的英文名。"
-      },
-      "auto": "自动翻译新复制的外文",
-      "autoDescription": "只翻开启之后新复制的内容。识别出是首选语言、或拿不准语种时不翻，也不联网。",
-      "behaviorGroup": "译文显示与自动翻译",
-      "clear": "清除翻译结果",
-      "clearConfirm": "清除",
-      "clearContent": "会删掉所有已存的译文，原文不受影响。之后要看译文需要重新翻译。",
-      "clearDescription": "删掉所有已存的译文。",
-      "cleared": "已清除翻译结果",
-      "description": "翻译文本记录，在列表和预览里同时显示原文和译文。",
-      "engine": "翻译引擎",
-      "engineDescription": "自动模式会依次尝试火山、腾讯、微软。截图翻译会暂时跳过刚超时或被限流的服务。谷歌在国内网络下通常要开代理。",
-      "engines": {
-        "ai": "AI 接口",
-        "free": "免费翻译（自动）",
-        "google": "谷歌翻译",
-        "microsoft": "微软翻译",
-        "transmart": "腾讯交互翻译",
-        "volc": "火山翻译"
-      },
-      "feature": "在右键菜单里选「翻译」或按快捷键，译文显示在原文下面，可以单独复制或粘贴。也可以打开自动翻译，新复制的外文会自动译成首选语言。",
-      "firstLanguage": "首选语言",
-      "firstLanguageDescription": "别的语言译成它；原文就是它时译成第二语言。",
-      "followInterface": "跟随界面语言",
-      "how": "翻译在单独的后台进程里进行，有任务时才启动，空闲一分钟后自动退出。免费翻译使用谷歌、微软、火山和腾讯交互翻译的网页接口，不用注册；AI 接口支持兼容 OpenAI 格式的服务，也可以接本机的 Ollama。",
-      "installContent": "翻译会把要翻译的文字发送给第三方翻译服务。免费翻译目前使用谷歌、微软、火山和腾讯交互翻译的网页接口，它们是非官方接口，可能随时失效；AI 接口发送到你填写的地址。标记为敏感的记录不会发送。确定要安装吗？",
-      "installTitle": "安装翻译",
-      "languageGroup": "引擎与语言",
-      "name": "翻译",
-      "privacy": "要翻译的文字会发送给所选的翻译服务。标记为敏感的记录，以及链接、邮箱、颜色、路径不会发送。AI 接口的地址和 Key 只保存在这台电脑上，不进备份。",
-      "secondLanguage": "第二语言",
-      "showOnCards": "在卡片上显示译文",
-      "showOnCardsDescription": "关掉后只在预览里看。",
-      "uninstallContent": "卸载后不再翻译，已有的译文会保留但不显示。AI 接口的地址和 Key 会被删除。"
-    },
-    "unavailable": "暂时无法获取，请稍后重试",
-    "uninstall": "卸载",
-    "uninstallTitle": "卸载扩展",
-    "update": "更新",
-    "wetype": {
-      "codePlaceholder": "6 位配对码",
-      "coexist": "电脑上的微信输入法正在运行：剪贴板互传由它负责，快贴只把手机发来的内容记进历史。",
-      "description": "和手机上的微信输入法互传复制的文字和图片。",
-      "deviceSeparator": "、",
-      "devices": "同组设备",
-      "errors": {
-        "busy": "上一次操作还没结束，请稍后再试。",
-        "code": "配对码不对或已失效，请在手机上重新获取。",
-        "network": "连不上微信输入法的服务器，正在自动重试。",
-        "rejected": "同组设备最新复制的这条内容收不下来（图片超过 16 MB，或类型不支持）。复制别的内容后会恢复。",
-        "restarting": "同步进程正在重启，请稍后再试。",
-        "service": "微信输入法的服务器拒绝了请求，可能是微信输入法更新后协议有变化（{{detail}}）。",
-        "timeout": "配对超时，请在手机上重新获取配对码再试。"
-      },
-      "feature": "电脑上复制的文字和图片会出现在手机微信输入法的剪贴板里，手机上复制的也会自动进入快贴，通常几秒内到达。手机需要安装微信输入法，并在「跨设备粘贴传送」里关联这台电脑。",
-      "how": "基于对微信输入法跨设备剪贴板协议的分析实现（开源项目 wx-ime-sdk），在单独的后台进程里运行。这不是腾讯提供的接口：微信输入法更新后可能失效，腾讯也可能限制使用。",
-      "installContent": "这是非官方功能，通过分析微信输入法的协议实现，不是腾讯提供的接口。微信输入法更新后可能失效，腾讯也可能限制使用；同步的内容会经过腾讯的服务器。确定要安装吗？",
-      "installTitle": "安装微信输入法同步",
-      "name": "微信输入法同步",
-      "notPaired": "未配对",
-      "notPairedDescription": "在手机微信输入法的「跨设备粘贴传送」里选择关联设备，输入屏幕上显示的 6 位配对码。",
-      "pair": "配对",
-      "paired": "已配对",
-      "pairedDescription": "这台电脑在手机上显示为「{{name}}」。",
-      "pairedToast": "已配对，复制的内容会自动同步",
-      "pairingGroup": "设备配对",
-      "pairTitle": "和微信输入法配对",
-      "privacy": "同步的内容会经过腾讯的服务器，和微信输入法自己的跨设备粘贴一样。识别为密钥、Token 的敏感内容默认也会发送，可以在设置里关掉；文件不会发送。",
-      "sendImage": "发送本机复制的图片",
-      "sendSensitive": "发送密钥等敏感内容",
-      "sendSensitiveDescription": "关闭后，识别为密钥、Token 或被规则标记为敏感的内容不会发到手机。",
-      "sendText": "发送本机复制的文字",
-      "starting": "正在启动…",
-      "uninstallContent": "卸载会清除本机的配对身份。请到手机微信输入法的设备列表里移除这台电脑。",
-      "unpair": "解除配对",
-      "unpairContent": "只会清除本机的配对身份。请到手机微信输入法的设备列表里移除「{{name}}」。",
-      "unpairTitle": "解除配对",
-      "writeClipboard": "收到的内容写入剪贴板"
-    }
+    "mode": "匹配模式",
+    "priority": "优先级",
+    "enabled": "启用",
+    "min": "最小长度",
+    "max": "最大长度",
+    "commands": "命令名（空格分隔，可追加）",
+    "description": "说明",
+    "digit": "必须有数字",
+    "letter": "必须有字母",
+    "dash": "必须有短横线",
+    "reset": "恢复默认",
+    "builtin": "内置",
+    "custom": "自定义",
+    "run": "测试",
+    "valid": "表达式有效",
+    "hit": "本条命中",
+    "miss": "本条未命中",
+    "winner": "决策规则",
+    "default": "默认策略",
+    "order": "数字越小越优先，首条命中决定收录或排除。普通文本始终兜底；敏感保护和快捷信息独立生效。"
   },
   "feedback": {
     "attachments": "附带内容",
@@ -328,123 +211,6 @@
     "sentContent": "反馈编号：{{code}}。联系开发者时提供这个编号。",
     "sentTitle": "已收到，谢谢反馈",
     "title": "上报问题"
-  },
-  "imageText": {
-    "checking": "正在检查系统的文字识别能力…",
-    "deleted": "已删除识别文字",
-    "deleteFailed": "删除识别文字",
-    "done": {
-      "title": "{{count}} 张图片已全部识别"
-    },
-    "empty": {
-      "description": "复制的图片会自动识别。",
-      "title": "还没有图片"
-    },
-    "failed": "{{count}} 张无法识别",
-    "language": "识别语言：{{languages}}",
-    "languageSeparator": "、",
-    "languages": {
-      "en": "英文",
-      "ja": "日文",
-      "ko": "韩文",
-      "zh-Hans": "中文（简体）",
-      "zh-Hant": "中文（繁体）"
-    },
-    "missingLanguage": {
-      "action": "打开语言设置",
-      "description": "在 Windows 设置 › 时间和语言 › 语言和区域 里，给中文或英文添加「光学字符识别」。",
-      "title": "系统缺少文字识别语言"
-    },
-    "queued": {
-      "title": "{{count}} 张图片等待识别"
-    },
-    "recognizeAll": {
-      "action": "全部重新识别",
-      "content": "用当前的识别引擎把 {{count}} 张图片重新识别一遍。识别完成前，这些图片暂时搜不到图中文字。",
-      "ok": "重新识别",
-      "title": "全部重新识别"
-    },
-    "running": {
-      "description": "识别在单独的后台进程里进行，完成后自动退出，不增加常驻内存。",
-      "title": "正在识别 {{done}} / {{total}} 张图片"
-    },
-    "saved": {
-      "action": "删除",
-      "description": "{{count}} 张图片的识别结果还在本机，重新开启后直接可用。",
-      "title": "已保存的识别文字"
-    },
-    "unsupported": {
-      "descriptionMac": "需要 macOS 10.15 或更高版本。",
-      "descriptionWindows": "需要 Windows 10 或更高版本。",
-      "title": "当前系统不支持图片文字识别"
-    },
-    "withText": "{{count}} 张包含文字"
-  },
-  "lanSync": {
-    "add": "添加设备",
-    "collapse": "收起附近设备",
-    "connect": {
-      "addressPlaceholder": "例如 [fe80::1%12]:41573",
-      "hint": "输入已配对设备的当前地址，无需配对码。",
-      "manual": "按地址连接",
-      "ok": "连接",
-      "success": "已连接到 {{name}}",
-      "title": "连接已配对设备"
-    },
-    "devices": {
-      "empty": "还没有配对的设备",
-      "emptyHint": "在另一台设备上开启局域网同步，再点上方的「添加设备」。",
-      "lastSeen": "最后在线 {{time}}",
-      "manage": "管理 {{name}}",
-      "offline": "离线",
-      "online": "在线",
-      "remove": "取消配对",
-      "removeConfirmContent": "两台设备之后不再互相同步，已经收到的记录会保留。",
-      "removeConfirmTitle": "取消与 {{name}} 的配对？",
-      "removed": "已取消配对",
-      "title": "已配对设备",
-      "titleCount": "已配对设备 · {{count}} 台"
-    },
-    "firewallHint": "若其他设备仍找不到本机，请检查 Windows 防火墙是否允许快贴访问当前网络。",
-    "limit": "单张上限 {{size}} MB",
-    "nearby": {
-      "empty": "尚未发现设备。请确认两台电脑在同一网络，且对方已开启局域网同步。",
-      "hint": "找不到新设备？",
-      "incompatible": "版本不兼容",
-      "manual": "按地址配对",
-      "pair": "配对",
-      "title": "附近设备"
-    },
-    "off": "未开启 · 开启后可与同一网络中的设备配对",
-    "pairedByOther": "{{name}} 已与本机配对",
-    "pairingCode": {
-      "exhausted": "配对码已失效，请刷新",
-      "hide": "隐藏本机配对码",
-      "hint": "在另一台设备上点「添加设备」，选择「{{name}}」并输入此码。剩余 {{count}} 次尝试。",
-      "refresh": "刷新配对码",
-      "show": "显示本机配对码",
-      "title": "配对码"
-    },
-    "pairModal": {
-      "address": "对方地址",
-      "addressPlaceholder": "例如 192.168.1.8:41573",
-      "addressRequired": "请填写对方设备的地址。",
-      "code": "对方的 6 位配对码",
-      "codeHint": "在另一台设备上打开「局域网同步」，点击「显示本机配对码」。",
-      "manualTitle": "按地址配对新设备",
-      "ok": "配对",
-      "title": "与 {{name}} 配对"
-    },
-    "ready": "已开启 · {{count}} 台设备在线",
-    "rename": "修改本机名称",
-    "startFailed": "局域网同步没能启动",
-    "starting": "正在启动局域网同步",
-    "thisDevice": {
-      "addresses": "本机地址",
-      "addressHint": "在另一台设备上按地址配对或连接时，输入以下任一可达地址。",
-      "noAddress": "没有可用的网络连接",
-      "title": "本机"
-    }
   },
   "livePreview": {
     "collapse": "缩小预览",
@@ -503,64 +269,6 @@
       "window": "打开时的默认范围"
     },
     "rules": "{{count}} 条规则"
-  },
-  "ocrEngine": {
-    "chooseModel": "选择模型",
-    "collapse": "收起",
-    "columns": {
-      "errors": "错字率",
-      "memory": "峰值内存",
-      "speed": "单张耗时"
-    },
-    "compare": "性能对比",
-    "current": "使用中",
-    "description": "切换只影响新复制的图片。模型可离线使用，截图可单独选择。",
-    "download": "下载并使用",
-    "footnote": "基于 41 张测试图和 Ryzen 7 9850X3D 的实测结果，仅供参考。",
-    "forHistory": "历史已选",
-    "forScreenshot": "截图已选",
-    "medium": {
-      "errors": "0.3%",
-      "memory": "710 MB",
-      "name": "PP-OCRv6 Medium · 高精度",
-      "speed": "1.3 秒",
-      "summary": "适合模糊文字和复杂文档，较慢"
-    },
-    "notDownloaded": "未下载",
-    "notSelected": "未选择",
-    "recommended": "推荐",
-    "retryDownload": "重试下载",
-    "screenshotDescription": "用于截图识字和翻译，可与历史识别共用或另选。",
-    "screenshotTitle": "截图识别模型",
-    "small": {
-      "errors": "0.5%",
-      "memory": "320 MB",
-      "name": "PP-OCRv6 Small · 标准",
-      "speed": "0.4 秒",
-      "summary": "小字、代码和网址更准"
-    },
-    "switchModel": "切换模型",
-    "system": {
-      "errors": "22%",
-      "memory": "约 20 MB",
-      "name": "系统识别",
-      "speed": "0.02 秒",
-      "summary": "Windows 自带，无需下载；小字和代码容易认错",
-      "summaryMac": "macOS 自带，无需下载"
-    },
-    "tiny": {
-      "errors": "1%",
-      "memory": "210 MB",
-      "name": "PP-OCRv6 Tiny · 轻量",
-      "speed": "0.2 秒",
-      "summary": "适合大多数截图"
-    },
-    "title": "识别引擎",
-    "unavailable": "暂不可用",
-    "uninstallHistory": "剪贴板历史将改用系统识别。",
-    "uninstallScreenshot": "截图识字和翻译需重新选择模型。",
-    "uninstallScreenshotSystem": "截图识字和翻译将改用系统识别。",
-    "useModel": "使用"
   },
   "overview": {
     "categories": {
@@ -709,131 +417,6 @@
     "title": "导出为文件",
     "ungrouped": "包含未分组记录"
   },
-  "remoteSync": {
-    "deviceNameDescription": "在其他设备上显示的名称，局域网同步和远程同步共用。",
-    "devices": {
-      "add": "添加设备",
-      "addDisconnected": "连上服务器后才能添加设备。",
-      "addOffline": "关闭离线模式后才能添加设备。",
-      "addPaused": "打开远程同步后才能添加设备。",
-      "alone": "组里还没有其他设备，点「添加设备」获取配对码。",
-      "editName": "修改本机名称",
-      "full": "已达 {{max}} 台上限。组内设备仍可重新配对，添加新设备前请先腾出名额。",
-      "more": "管理「{{name}}」",
-      "pairAgain": "重新配对",
-      "remove": "移除",
-      "removeConfirmContent": "它之后不再收发同步内容，已经收到的记录会保留。",
-      "removeConfirmTitle": "把 {{name}} 移出同步组？",
-      "removed": "已移除",
-      "self": "本机",
-      "single": "服务器只允许一台设备入组，请先调高设备上限。",
-      "title": "同步组设备",
-      "titleCount": "同步组设备 · {{count}} / {{max}} 台",
-      "unavailable": "连接服务器后可查看其他设备的在线状态。",
-      "unknown": "状态未知"
-    },
-    "history": {
-      "confirm": "同步全部历史？",
-      "enable": "确认开启",
-      "expand": "扩大范围",
-      "expandConfirm": "取消收藏和分组限制，补传其他历史记录？",
-      "filteredConfirm": "同步已收藏或已分组的历史记录？",
-      "filteredImpact": "本机只上传已收藏或已分组的历史记录。这些记录的置顶、备注和删除操作也会同步。",
-      "filteredTitle": "同步范围内的历史",
-      "impact": "本机会上传所选类型的已有历史，包括未收藏且未分组的记录。收藏、置顶、备注和删除操作也会同步。"
-    },
-    "historyUploading": "正在上传历史记录 {{done}} / {{total}}",
-    "join": {
-      "description": "在组内设备上点「添加设备」或「重新配对」，输入它显示的 8 位配对码。请让对方保持在线。",
-      "invalid": "请输入完整的 8 位数字配对码。",
-      "joined": "已加入同步组",
-      "placeholder": "8 位配对码",
-      "title": "配对码"
-    },
-    "official": {
-      "imageNote": "图片压缩后只发给在线设备，服务器不留存。",
-      "textNote": "文本保留 {{hours}} 小时，离线设备上线后可补收。"
-    },
-    "pairing": {
-      "cancel": "作废配对码",
-      "expired": "配对码已过期，需要时可以重新添加设备。",
-      "instructions": "在另一台设备上打开 偏好设置 → 同步 → 远程同步，选「加入同步组」，输入此码。",
-      "joined": "{{name}} 已加入同步组",
-      "paired": "设备已配对",
-      "remaining": "{{time}} 后过期",
-      "replaced": "其他设备已生成新配对码，本机的配对码已失效。",
-      "validity": "请保持本机在线，离开远程同步页后配对码作废。",
-      "validitySelfHost": "另一台设备要选「自部署服务器」，填写同样的服务器地址和令牌。请保持本机在线，离开远程同步页后配对码作废。"
-    },
-    "revokedNotice": "本机已被组里的其他设备移出，远程同步已停止。要继续同步，请在 偏好设置 → 同步 → 远程同步 中重新加入。",
-    "selfHost": {
-      "check": "测试连接",
-      "checked": "连接成功",
-      "guide": "部署服务器",
-      "guideOpen": "部署教程",
-      "hint": "在自己的服务器或 NAS 上部署。同步范围由服务器策略决定。",
-      "token": "服务器令牌",
-      "tokenDescription": "在服务器的启动日志里，也存在它数据目录的 server-token 文件中。",
-      "tokenPlaceholder": "服务器第一次启动时生成",
-      "url": "服务器地址",
-      "urlPlaceholder": "https://sync.example.com",
-      "urlRequired": "请填写服务器地址"
-    },
-    "server": {
-      "encrypted": "内容端到端加密",
-      "leave": "退出同步组",
-      "leaveConfirmContent": "本机将停止同步，已收到的记录会保留。若这是最后一台设备，服务器上的同步组及其数据也会被删除。",
-      "leaveConfirmTitle": "退出同步组？",
-      "left": "已退出同步组",
-      "leftLocally": "已在本机退出，但没能通知服务器。其他设备上仍会显示这台设备，请在那边移除。",
-      "official": "官方服务器",
-      "same": "请选择与邀请设备相同的服务器。",
-      "selfHost": "自部署服务器",
-      "title": "服务器"
-    },
-    "setup": {
-      "action": "连接同步组",
-      "create": "创建并开启同步",
-      "createDescription": "这是第一台电脑，稍后邀请其他设备。",
-      "created": "已创建同步组",
-      "createTitle": "创建同步组",
-      "filtered": "仅收藏或分组",
-      "history": "历史记录",
-      "image": "图片",
-      "join": "加入并开启同步",
-      "joinDescription": "已有设备在同步，用它的 8 位配对码加入。",
-      "joinTitle": "加入同步组",
-      "none": "未选择",
-      "noUpload": "不上传已有历史。",
-      "settings": "设置",
-      "settingsJoin": "加入后，组内的偏好设置会应用到本机。",
-      "settingsOff": "本机偏好设置不会同步。",
-      "settingsOn": "组内设备将共享偏好设置。",
-      "text": "文本",
-      "upload": "将上传本机所选类型的已有历史。",
-      "uploadFiltered": "只上传已收藏或已分组的历史记录。"
-    },
-    "starting": "正在启动远程同步",
-    "status": {
-      "connected": "已连接",
-      "connectedAt": "已连接 · 上次同步 {{time}}",
-      "connecting": "正在连接服务器",
-      "imageQuota": "图片发送已暂停，{{time}} 恢复。不影响文本同步。",
-      "offline": "连不上服务器：{{reason}}",
-      "offlineMode": "已开启离线模式，请先在「通用」的「更多选项」中关闭离线模式。",
-      "paused": "已暂停 · 仍在同步组内",
-      "rateLimited": "请求太频繁，{{time}} 后重试",
-      "revoked": "本机已不在同步组里",
-      "revokedHint": "本机已被移出同步组。要继续同步，请用组里其他设备的配对码重新加入，或新建一个同步组。",
-      "serverToken": "服务器令牌不正确",
-      "serverTokenHint": "如果服务器令牌换过，请退出同步组，再用新令牌重新建组或加入。"
-    },
-    "views": {
-      "hint": "局域网和远程同步可同时开启",
-      "lan": "局域网同步",
-      "remote": "远程同步"
-    }
-  },
   "retentionConfirm": {
     "content": "此策略将永久删除 {{count}} 条记录，是否保存？",
     "title": "更改保留策略"
@@ -958,32 +541,20 @@
       "diagnostics": {
         "title": "诊断与恢复"
       },
-      "extensions": {
-        "title": "扩展"
-      },
       "format": {
         "title": "默认格式"
       },
       "globalShortcuts": {
         "title": "全局快捷键"
       },
-      "imageText": {
-        "title": "图片文字识别"
-      },
-      "lanContent": {
-        "title": "同步内容"
-      },
-      "lanDevices": {
-        "title": "设备"
-      },
-      "lanSync": {
-        "title": "局域网同步"
-      },
       "layout": {
         "title": "列表布局"
       },
       "localData": {
         "title": "数据管理"
+      },
+      "captureRules": {
+        "title": "文本匹配规则"
       },
       "organizeRules": {
         "title": "自动整理规则"
@@ -1024,19 +595,12 @@
       "startup": {
         "title": "启动、图标与语言"
       },
-      "updates": {
-        "title": "更新"
-      },
       "window": {
         "title": "窗口行为"
       }
     },
     "settings": {
       "about": {
-        "checkUpdates": {
-          "controlLabel": "检查更新",
-          "title": "当前版本"
-        },
         "github": {
           "controlLabel": "打开",
           "title": "开源地址"
@@ -1261,7 +825,7 @@
           }
         },
         "offlineMode": {
-          "description": "开启后不连接任何外网：不检查更新、不拉取公告和扩展目录，远程同步、翻译和微信输入法同步暂停。局域网同步不受影响。",
+          "description": "开启后不联网获取公告或提交反馈。",
           "title": "离线模式"
         },
         "reopenOnboarding": {
@@ -1336,7 +900,7 @@
         }
       },
       "customRules": {
-        "description": "用正则匹配复制的文字：提取为快捷信息、标记为敏感内容，或不记录。敏感与不记录只对之后复制的内容生效。",
+        "description": "对新复制的文字决定收录、排除或标记敏感，也可提取快捷信息。不会清理已有记录。",
         "title": "文本匹配规则"
       },
       "diagnostics": {
@@ -1359,20 +923,6 @@
           "deleteData": "同时删除历史记录和设置，无法恢复",
           "description": "把快贴移到废纸篓，可以同时删除本机的历史记录和设置。",
           "title": "卸载快贴"
-        }
-      },
-      "extensions": {
-        "manager": {
-          "title": "扩展"
-        },
-        "screenshot": {
-          "toolbarLayout": {
-            "options": {
-              "capsule": "轻量胶囊",
-              "grouped": "分组直达",
-              "stacked": "双层标注"
-            }
-          }
         }
       },
       "history": {
@@ -1432,15 +982,6 @@
             "remind": "仅提醒"
           },
           "title": "超出上限时"
-        }
-      },
-      "ocr": {
-        "enabled": {
-          "description": "开启后可以用图片里的文字搜到图片，也能直接复制图中文字。识别在本机完成，不上传。",
-          "title": "识别图片中的文字"
-        },
-        "status": {
-          "title": "识别状态"
         }
       },
       "organizing": {
@@ -1587,7 +1128,7 @@
           "title": "脱敏显示"
         },
         "skipMarked": {
-          "description": "密码管理器、浏览器无痕窗口等复制时会标记「不要记录」，这类内容不进历史，也不同步。",
+          "description": "不记录密码管理器、无痕窗口等应用标记为保密的剪贴板内容。",
           "title": "跳过要求保密的内容"
         }
       },
@@ -1673,18 +1214,6 @@
           "description": "不打开窗口，用快捷键把剪贴板换成上一条或下一条记录，然后直接粘贴。切换时屏幕上会短暂显示选中的内容。",
           "title": "快速切换"
         },
-        "screenshot": {
-          "description": "框选屏幕上的一块区域，可以标注后复制、保存或贴到屏幕。",
-          "title": "截图"
-        },
-        "screenshotOcr": {
-          "description": "框选屏幕上的一块区域，识别其中的文字。",
-          "title": "截图识字"
-        },
-        "screenshotTranslate": {
-          "description": "框选屏幕上的一块区域，把文字翻译后盖在原位置。",
-          "title": "截图翻译"
-        },
         "switchHintPosition": {
           "description": "小窗显示在鼠标所在的屏幕上。",
           "options": {
@@ -1730,78 +1259,6 @@
           "count": "{{count}} 个应用",
           "description": "从这些应用复制的内容不会进入历史。",
           "title": "忽略应用"
-        }
-      },
-      "sync": {
-        "lan": {
-          "deviceName": {
-            "description": "在其他设备上显示的名称。",
-            "placeholder": "留空时使用电脑名",
-            "title": "设备名称"
-          },
-          "devices": {
-            "title": "配对设备"
-          },
-          "enabled": {
-            "description": "同一网络中配对过的设备之间，复制的文本和图片会实时互通。",
-            "title": "局域网同步"
-          },
-          "image": {
-            "title": "同步图片"
-          },
-          "maxImageMb": {
-            "description": "超过这个大小的图片不发送，也不接收。",
-            "title": "图片大小上限"
-          },
-          "onlyFavoritesOrGrouped": {
-            "description": "仅限制本机通过局域网发送的内容。对方会同步收藏标记，并自动归入同名分组，没有时会新建。",
-            "title": "只同步收藏或已分组的记录"
-          },
-          "text": {
-            "title": "同步文本"
-          },
-          "writeClipboard": {
-            "description": "关闭后，收到的内容只进历史记录。",
-            "title": "收到后写入剪贴板"
-          }
-        },
-        "remote": {
-          "enabled": {
-            "title": "远程同步"
-          },
-          "fullHistory": {
-            "description": "包括收藏、置顶、备注和删除；开启后先上传本机的全部历史。",
-            "title": "同步全部历史"
-          },
-          "image": {
-            "title": "同步图片"
-          },
-          "imageQuality": {
-            "description": "原图最清楚，省流最省空间和流量。",
-            "options": {
-              "high": "高质量",
-              "original": "原图",
-              "saver": "省流"
-            },
-            "title": "图片质量"
-          },
-          "maxImageMb": {
-            "title": "图片大小上限"
-          },
-          "onlyFavoritesOrGrouped": {
-            "description": "仅限制本机发往同步组的内容。对方会同步收藏标记，并自动归入同名分组，没有时会新建。",
-            "title": "只同步收藏或已分组的记录"
-          },
-          "settings": {
-            "description": "组里的设备使用同一套偏好设置；快捷键只在同一系统的设备之间同步。",
-            "title": "同步设置"
-          },
-          "text": {
-            "title": "同步文本"
-          },
-          "writeClipboard": {
-            "title": "收到后写入剪贴板"
-          }
         }
       },
       "window": {
@@ -1863,13 +1320,10 @@
         "title": "外观与布局"
       },
       "capture": {
-        "title": "收录与隐私"
+        "title": "收录与清理"
       },
       "data": {
         "title": "历史与存储"
-      },
-      "extensions": {
-        "title": "扩展"
       },
       "general": {
         "title": "通用"
@@ -1883,9 +1337,6 @@
       "shortcuts": {
         "title": "快捷键"
       },
-      "sync": {
-        "title": "同步"
-      },
       "window": {
         "title": "窗口与预览"
       }
@@ -1895,7 +1346,6 @@
     "count": "找到 {{count}} 项设置",
     "empty": "没有找到相关设置",
     "group": "{{tab}} · {{section}}",
-    "lanRequired": "需先开启局域网同步",
     "noGap": "卡片风格和自定义密度下可调",
     "openTab": "打开{{tab}}",
     "parent": "先设置「{{setting}}」",
@@ -1967,9 +1417,7 @@
   "sidebar": {
     "clipboard": "剪贴板",
     "collapse": "收起侧栏",
-    "collapseExtensions": "收起扩展菜单",
     "expand": "展开侧栏",
-    "expandExtensions": "展开扩展菜单",
     "services": "数据与服务"
   },
   "status": {

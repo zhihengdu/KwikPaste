@@ -16,12 +16,11 @@ use futures::channel::oneshot;
 use gpui::{
     Animation, AnimationExt as _, App, AppContext as _, AsyncApp, Bounds, Context, DisplayId,
     Entity, Global, ImageSource, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    ScrollHandle, StatefulInteractiveElement as _, Styled as _, Task, Window, WindowBounds,
+    ScrollHandle, StatefulInteractiveElement as _, Styled as _, Window, WindowBounds,
     WindowOptions, div, img, prelude::FluentBuilder as _, pulsating_between, px, relative, size,
 };
 use kwikpaste_ui::theme::TextSize;
 use kwikpaste_ui::{Button, KpStyled as _, theme};
-use kwikpaste_updater::extensions::{ExtensionManager, ExtensionStatus};
 use kwikpaste_updater::{
     AnnouncementOutcome, AnnouncementPrompt, DownloadProgress, HandoffHost, HostFuture,
     UpdateMetadata, UpdateStatus, Updater, UpdaterUi,
@@ -177,18 +176,6 @@ pub fn updater(cx: &App) -> Option<&Updater> {
     cx.try_global::<UpdaterHost>().map(|host| &host.0)
 }
 
-/// 扩展页沿用更新器宿主，不另建运行时或调度器。
-pub fn extensions(cx: &App) -> Option<&ExtensionManager> {
-    updater(cx).map(Updater::extensions)
-}
-
-/// 后台回调经现有 UI 队列送入 GPUI；扩展页可观察此实体并读取最新快照。
-pub struct ExtensionState(pub Vec<ExtensionStatus>);
-
-pub struct ExtensionStateHost(pub Entity<ExtensionState>);
-
-impl Global for ExtensionStateHost {}
-
 /// 应用更新状态经 UI 队列共享，面板观察此实体以实时显示或移除徽标。
 pub struct UpdateState(pub UpdateStatus);
 
@@ -263,8 +250,6 @@ pub fn start(cx: &mut App) {
     if let Some(record) = handoff_record {
         created.record_handoff(record);
     }
-    let extension_state = cx.new(|_| ExtensionState(created.extensions().status()));
-    cx.set_global(ExtensionStateHost(extension_state));
     let update_state = cx.new(|_| UpdateState(created.status()));
     cx.set_global(UpdateStateHost(update_state));
     created.start();
@@ -299,46 +284,6 @@ pub fn start(cx: &mut App) {
         }
     })
     .detach();
-}
-
-/// 偏好设置「检查更新」的结果，显示在那一行里。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ManualCheck {
-    Checking,
-    Latest,
-    Failed,
-    /// 有新版本：已打开更新窗，行里不再另外提示。
-    Opened,
-}
-
-/// 手动检查更新（偏好设置的「检查更新」）：已是最新或检查失败只把结果交回偏好页，有新版本才打开更新窗。
-/// 更新窗开着（正在下载、安装或展示新版本）时照旧在窗里检查，不打断，返回 `None`。
-pub fn check_now(cx: &mut App) -> Option<Task<ManualCheck>> {
-    let Some(updater) = updater(cx).cloned() else {
-        log::warn!("the updater is unavailable; the manual update check was skipped");
-        return None;
-    };
-    let display = super::cursor_display();
-    if let Some(view) = cx
-        .try_global::<UpdateWindowHost>()
-        .map(|host| host.view.clone())
-    {
-        open_update_window(updater.status(), display, cx);
-        view.update(cx, |view, cx| view.check(cx));
-        return None;
-    }
-
-    Some(cx.spawn(async move |cx| match updater.check().await {
-        Ok(status) if status.update.is_some() => {
-            cx.update(|cx| open_update_window(status, display, cx));
-            ManualCheck::Opened
-        }
-        Ok(_) => ManualCheck::Latest,
-        Err(err) => {
-            log::warn!("manual update check failed: {err:#}");
-            ManualCheck::Failed
-        }
-    }))
 }
 
 /// 开发自测：不请求网络，先开「正在检查」的紧凑窗，再以一个固定候选版本换成带说明的更新窗。
@@ -545,7 +490,6 @@ enum UiRequest {
         version: String,
         progress: Option<f32>,
     },
-    Extensions(Vec<ExtensionStatus>),
     Update(Box<UpdateStatus>),
     Prompt(Box<UpdateStatus>),
     Progress(DownloadProgress),
@@ -574,16 +518,6 @@ impl UpdaterUi for Ui {
         };
         if self.requests.try_send(request).is_err() {
             log::debug!("the update progress window is no longer available");
-        }
-    }
-
-    fn extensions_changed(&self, status: Vec<ExtensionStatus>) {
-        if self
-            .requests
-            .try_send(UiRequest::Extensions(status))
-            .is_err()
-        {
-            log::debug!("the extension UI host is no longer available");
         }
     }
 
@@ -660,17 +594,6 @@ fn serve_ui(request: UiRequest, cx: &mut App) {
         }
         UiRequest::SilentProgress { version, progress } => {
             crate::update_toast::set(&version, progress, cx);
-        }
-        UiRequest::Extensions(status) => {
-            if let Some(state) = cx
-                .try_global::<ExtensionStateHost>()
-                .map(|host| host.0.clone())
-            {
-                state.update(cx, |state, cx| {
-                    state.0 = status;
-                    cx.notify();
-                });
-            }
         }
         UiRequest::Update(status) => {
             if let Some(state) = cx

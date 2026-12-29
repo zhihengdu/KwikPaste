@@ -18,7 +18,7 @@ use crate::clipboard::{
     ImageStore, WatcherPause, WritebackGuard,
 };
 use crate::db::items::UpsertResult;
-use crate::db::models::{ClipboardApp, ClipboardItem, ClipboardItemQuery, ClipboardKind};
+use crate::db::models::{ClipboardApp, ClipboardItem, ClipboardItemQuery};
 use crate::db::{self, DatabaseState};
 use crate::env::{AppInfo, CoreOptions};
 use crate::error::{AppError, Result};
@@ -31,7 +31,6 @@ use crate::presenter::{
     PreviewContentMetrics,
 };
 use crate::runtime::hop;
-use crate::settings::paths::OFFLINE_MODE;
 use crate::settings::{
     History, Language, Settings, SettingsDelta, SettingsLoadReport, SettingsStore,
 };
@@ -58,17 +57,8 @@ pub(crate) struct CoreInner {
     pub(crate) file_icons: FileIconStore,
     pub(crate) window_state: WindowStateStore,
     pub(crate) cleanup: clipboard::cleanup::CleanupScheduler,
-    pub(crate) ocr: crate::ocr::Scheduler,
-    pub(crate) translate: crate::translate::TranslateService,
-    pub(crate) extensions: crate::extensions::ExtensionStore,
-    pub(crate) wetype: crate::wetype::WeTypeService,
-    pub(crate) screenshot: crate::screenshot::ScreenshotService,
     /// 来源应用缓存，监听与偏好页共用。
     pub(crate) apps: AppsRegistry,
-    /// 局域网同步：已配对设备随 core 读入，网络部分由宿主启用。
-    pub(crate) sync: crate::sync::LanSyncService,
-    /// 远程同步：本机凭据随 core 读入，网络部分由宿主启用。
-    pub(crate) remote: crate::sync::remote::RemoteService,
     pub(crate) watcher_pause: WatcherPause,
     /// 去重入库串行执行，见 [`clipboard::persist::store`]。
     pub(crate) upsert_lock: tokio::sync::Mutex<()>,
@@ -102,10 +92,6 @@ impl Core {
             let app_icons = AppIconStore::new(&paths)?;
             let file_icons = FileIconStore::new(&paths)?;
             let window_state = WindowStateStore::new(&paths)?;
-            let extensions = crate::extensions::ExtensionStore::load(paths.extensions_dir());
-            let peers = crate::sync::PeerStore::load(&paths.sync_dir());
-            let remote = crate::sync::remote::RemoteService::new(paths.sync_dir());
-            let wetype = crate::wetype::WeTypeService::new(paths.extensions_dir().join("wetype"));
 
             let inner = Arc::new(CoreInner {
                 info,
@@ -122,14 +108,7 @@ impl Core {
                 file_icons,
                 window_state,
                 cleanup: Default::default(),
-                ocr: Default::default(),
-                translate: Default::default(),
-                wetype,
-                screenshot: Default::default(),
-                extensions,
                 apps: AppsRegistry::default(),
-                sync: crate::sync::LanSyncService::new(Arc::new(peers)),
-                remote,
                 watcher_pause: WatcherPause::default(),
                 upsert_lock: tokio::sync::Mutex::new(()),
                 quick_paste_running: AtomicBool::new(false),
@@ -141,13 +120,6 @@ impl Core {
                 watcher_running: Arc::new(AtomicBool::new(false)),
             });
 
-            inner.sync.bind(Arc::downgrade(&inner));
-            inner.remote.bind(Arc::downgrade(&inner));
-            inner.ocr.bind(Arc::downgrade(&inner));
-            inner.translate.bind(Arc::downgrade(&inner));
-            inner.ocr.startup().await;
-            inner.wetype.apply(&inner).await;
-            inner.screenshot.apply(&inner).await;
             if let Err(err) = inner.apps.load_from_db(&inner).await {
                 log::warn!("apps registry: initial DB load failed: {err}");
             }
@@ -165,17 +137,12 @@ impl Core {
         .await
     }
 
-    /// 停止剪贴板监听、局域网同步与后台清理，WAL checkpoint 后关闭连接池。
+    /// 停止剪贴板监听与后台清理，WAL checkpoint 后关闭连接池。
     /// 之后不要再调用其它 async 方法。
     pub async fn shutdown(&self) -> Result<()> {
         drop(lock(&self.0.watcher).take());
         let core = self.clone();
         self.hop(async move {
-            core.0.wetype.shutdown().await;
-            core.0.screenshot.shutdown().await;
-            core.0.ocr.shutdown().await;
-            let _translate = core.0.translate.stop().await;
-            crate::sync::shutdown(&core.0).await;
             if let Some(task) = core.0.cleanup_task().take() {
                 task.abort();
             }
@@ -332,9 +299,6 @@ impl Core {
             if delta.touches("clipboard.history") {
                 clipboard::cleanup::request(&core.0);
             }
-            if delta.touches("sync") || delta.touches(OFFLINE_MODE) {
-                crate::sync::settings_changed(&core.0);
-            }
             core.emit_settings(&next, delta);
             Ok(next)
         })
@@ -366,9 +330,7 @@ impl Core {
         let core = self.clone();
         self.hop(async move {
             let next = core.0.settings.reset()?;
-            core.0.ocr.settings_changed();
             clipboard::cleanup::request(&core.0);
-            crate::sync::settings_changed(&core.0);
             core.emit_settings(&next, SettingsDelta::replaced());
             Ok(next)
         })
@@ -499,17 +461,13 @@ impl Core {
         let core = self.clone();
         self.hop(async move {
             let pool = core.0.db.pool().await;
-            let mut query = query;
             let clipboard = core.0.settings.snapshot().clipboard;
-            query.ocr_enabled = core.ocr_enabled();
             let (rows, total) = db::items::query_items_page(&pool, &query).await?;
             let ctx = core.list_context(&pool, &clipboard);
             let mut list = Vec::with_capacity(rows.len());
             for row in rows {
                 list.push(presenter::present_list_item(&ctx, row).await?);
             }
-            crate::ocr::attach_views(&pool, &mut list, &query).await?;
-            crate::translate::attach_views(&core.0, &pool, &mut list).await?;
             let has_more = query.offset + (list.len() as i64) < total;
 
             Ok(ClipboardItemPage {
@@ -532,15 +490,8 @@ impl Core {
                 return Ok(None);
             };
             let clipboard = core.0.settings.snapshot().clipboard;
-            let mut view =
+            let view =
                 presenter::present_list_item(&core.list_context(&pool, &clipboard), item).await?;
-            let query = ClipboardItemQuery {
-                ocr_enabled: core.ocr_enabled(),
-                ..Default::default()
-            };
-            let views = std::slice::from_mut(&mut view);
-            crate::ocr::attach_views(&pool, views, &query).await?;
-            crate::translate::attach_views(&core.0, &pool, views).await?;
             Ok(Some(view))
         })
         .await
@@ -565,39 +516,6 @@ impl Core {
             )
             .await?;
             Ok(Some(payload))
-        })
-        .await
-    }
-
-    /// 图片识别文本的预览，形状与文本记录一致，可直接使用原文和选词视图。
-    /// OCR 关闭、记录不是图片或没有已完成的非空识别文本时返回 `None`。
-    pub async fn image_text_preview(
-        &self,
-        id: &str,
-    ) -> Result<Option<(ClipboardPreviewPayload, PreviewContentMetrics)>> {
-        let core = self.clone();
-        let id = id.to_owned();
-        self.hop(async move {
-            let clipboard = core.0.settings.snapshot().clipboard;
-            if !core.ocr_enabled() {
-                return Ok(None);
-            }
-            let pool = core.0.db.pool().await;
-            let Some(item) = db::items::find_item_by_id(&pool, &id).await? else {
-                return Ok(None);
-            };
-            if item.kind != ClipboardKind::Image {
-                return Ok(None);
-            }
-            let Some(text) = core.image_text(&id).await?.filter(|text| !text.is_empty()) else {
-                return Ok(None);
-            };
-
-            Ok(Some(presenter::build_image_text_preview(
-                &item,
-                text,
-                clipboard.preview.text_view,
-            )))
         })
         .await
     }
@@ -729,14 +647,9 @@ impl Core {
             clipboard,
             chrono::Local::now(),
         )
-        .with_devices(self.0.sync.peers())
-        .with_remote_devices(&self.0.remote)
-        .with_wetype_devices(&self.0.wetype.names)
     }
 
     fn emit_settings(&self, settings: &Settings, delta: SettingsDelta) {
-        crate::sync::remote::settings_updated(&self.0);
-        crate::screenshot::context_changed(&self.0);
         self.0.events.emit(CoreEvent::SettingsUpdated {
             settings: Arc::new(settings.clone()),
             delta,

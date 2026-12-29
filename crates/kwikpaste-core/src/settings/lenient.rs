@@ -46,6 +46,13 @@ pub(super) fn parse(content: &str) -> (Settings, SettingsLoadReport) {
         }
     };
 
+    // 正常启动一次校验并保留编译结果；仅损坏文件才需要逐项回落。
+    if let Ok(mut settings) = Settings::deserialize(&raw) {
+        if let Ok(cache) = crate::clipboard::rules::RuleCache::prepare(&settings.clipboard, None) {
+            settings.clipboard.rule_cache = cache;
+            return (settings, SettingsLoadReport::default());
+        }
+    }
     let mut custom_fallbacks = Vec::new();
     // 逐条丢弃不可执行规则，避免坏规则重置其他设置或阻止后续无关设置保存。
     if let Some(value) = raw
@@ -55,6 +62,7 @@ pub(super) fn parse(content: &str) -> (Settings, SettingsLoadReport) {
         if let Value::Array(items) = value {
             let mut ids = HashSet::new();
             let mut kept = Vec::new();
+            let mut custom_count = 0;
             for (index, item) in std::mem::take(items).into_iter().enumerate() {
                 let valid =
                     serde_json::from_value::<crate::clipboard::rules::CustomRule>(item.clone())
@@ -63,8 +71,17 @@ pub(super) fn parse(content: &str) -> (Settings, SettingsLoadReport) {
                             crate::clipboard::rules::validate_rules(std::slice::from_ref(rule))
                                 .is_ok()
                         })
-                        .is_some_and(|rule| ids.insert(rule.id));
-                if valid && kept.len() < crate::clipboard::rules::MAX_CUSTOM_RULES {
+                        .is_some_and(|rule| {
+                            if !ids.insert(rule.id) {
+                                return false;
+                            }
+                            if rule.builtin.is_some() {
+                                return true;
+                            }
+                            custom_count += 1;
+                            custom_count <= crate::clipboard::rules::MAX_CUSTOM_RULES
+                        });
+                if valid {
                     kept.push(item);
                 } else {
                     custom_fallbacks.push(format!("clipboard.customRules[{index}]"));
@@ -339,7 +356,7 @@ impl<T: DeserializeOwned + Serialize + Default> Merger<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::{CaptureKind, ItemAction, RemoteImageQuality, RetentionUnit, Theme};
+    use crate::settings::{CaptureKind, ItemAction, RetentionUnit, Theme};
 
     #[test]
     fn panel_overrides_survive_unrelated_field_fallback() {
@@ -488,29 +505,6 @@ mod tests {
             ["clipboard.display.textMaxLines", "general.trayClick"]
         );
         assert!(!report.history_degraded());
-    }
-
-    #[test]
-    fn malformed_remote_sync_field_falls_back_without_resetting_other_remote_values() {
-        let (settings, report) = parse(
-            r#"{
-                "sync": {"remote": {
-                    "enabled": true,
-                    "text": false,
-                    "imageQuality": "unsupported",
-                    "maxImageMb": "large"
-                }}
-            }"#,
-        );
-
-        assert!(settings.sync.remote.enabled);
-        assert!(!settings.sync.remote.text);
-        assert_eq!(settings.sync.remote.image_quality, RemoteImageQuality::High);
-        assert_eq!(settings.sync.remote.max_image_mb, 20);
-        assert_eq!(
-            sorted(&report),
-            ["sync.remote.imageQuality", "sync.remote.maxImageMb"]
-        );
     }
 
     #[test]

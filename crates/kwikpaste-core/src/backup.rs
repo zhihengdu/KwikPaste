@@ -1380,7 +1380,6 @@ async fn import_ecopaste_history(
     };
     refresh_apps_registry(core).await;
     core.events.emit(CoreEvent::ClipboardReloaded);
-    core.ocr.nudge();
 
     Ok(ImportHistoryBackupResult {
         strategy: BackupImportStrategy::Merge,
@@ -1470,7 +1469,6 @@ async fn merge_import(
     let imported_resources = blocking(move || copy_dir_missing(&resources, &resources_dir)).await?;
     refresh_apps_registry(core).await;
     core.events.emit(CoreEvent::ClipboardReloaded);
-    core.ocr.nudge();
 
     let mut imported_settings = false;
     if import_settings {
@@ -1528,14 +1526,12 @@ async fn overwrite_import(
     {
         // 先停新的采集，再等在途的入库与清理结束，换库期间没有人写库或删图片文件。
         let _pause = core.watcher_pause.pause_scoped();
-        let _ocr = core.ocr.suspend().await;
         let _exclusive = core.cleanup.exclusive().await;
         let _upsert = core.upsert_lock.lock().await;
 
         let live = crate::db::db_path(&core.paths)?;
         let staged =
             stage_backup_database(&root.join(DB_ARCHIVE_DIR).join(DB_FILENAME), &live).await?;
-        let counter = crate::db::sync::sync_counter(&core.db.pool().await).await?;
         let swap_error = Mutex::new(None::<AppError>);
         core.db
             .close_and_replace(|| {
@@ -1545,7 +1541,6 @@ async fn overwrite_import(
                     &staged,
                     staged_resources.as_ref().map(TempDir::path),
                     settings.as_ref(),
-                    counter,
                     &swap_error,
                 )
             })
@@ -1555,9 +1550,7 @@ async fn overwrite_import(
         }
         refresh_apps_registry(core).await;
         core.events.emit(CoreEvent::ClipboardReloaded);
-        core.ocr.nudge();
     }
-    crate::sync::remote::after_import(core).await;
 
     let imported_settings = settings.is_some();
     if let Some(settings) = settings {
@@ -1634,7 +1627,6 @@ async fn swap_in_staged_database(
     staged: &Path,
     resources: Option<&Path>,
     settings: Option<&crate::settings::Settings>,
-    counter: i64,
     failure: &Mutex<Option<AppError>>,
 ) -> Result<SqlitePool> {
     let previous = sibling(live, PREVIOUS_DB_SUFFIX);
@@ -1648,7 +1640,6 @@ async fn swap_in_staged_database(
         let pool = crate::db::init(&core.paths, core.db_max_connections).await?;
         let finish = async {
             // 导入记录不作为本机采集同步，计数器不回退；失败时也恢复原库。
-            crate::db::sync::reset_after_import(&pool, counter).await?;
             if let Some(resources) = resources {
                 if previous_resources.exists() {
                     fs::remove_dir_all(&previous_resources)
@@ -2017,23 +2008,14 @@ async fn refresh_apps_registry(core: &CoreInner) {
 }
 
 /// 导入会整体改设置：通知宿主重注册快捷键、同步托盘与自启并刷新界面；历史设置变了顺带请求一轮清理，
-/// 同步设置变了按新设置启停局域网同步。
 fn apply_imported_settings(
     core: &CoreInner,
     settings: crate::settings::Settings,
     delta: SettingsDelta,
 ) {
-    if delta.touches("clipboard.ocr") {
-        core.ocr.settings_changed();
-    }
     if delta.touches("clipboard.history") {
         clipboard::cleanup::request(core);
     }
-    if delta.touches("sync") || delta.touches(crate::settings::paths::OFFLINE_MODE) {
-        crate::sync::settings_changed(core);
-    }
-    crate::sync::remote::settings_updated(core);
-    crate::screenshot::context_changed(core);
     core.events.emit(CoreEvent::SettingsUpdated {
         settings: Arc::new(settings),
         delta,
