@@ -4,6 +4,7 @@
 // which carries the same identity in code (manifest.rs).
 //
 // Usage: node scripts/ci/check-release-config.mjs
+import { parsePlist } from "./lib/plist.mjs";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -77,19 +78,14 @@ expect(
   legacy.plugins.updater.pubkey,
 );
 
+// Lite has no LAN listener. Keep other bundle additions identical to the released app.
 const plist = (...parts) => {
-  return readFileSync(join(ROOT, ...parts), "utf8")
-    .replace(/\s+/g, " ")
-    .trim();
+  return parsePlist(readFileSync(join(ROOT, ...parts, "Info.plist"), "utf8"));
 };
-if (
-  plist("crates", "kwikpaste-app", "Info.plist") !==
-  plist("src-tauri", "Info.plist")
-) {
-  problems.push(
-    "crates/kwikpaste-app/Info.plist differs from src-tauri/Info.plist",
-  );
-}
+const legacyAdditions = plist("src-tauri");
+delete legacyAdditions.NSBonjourServices;
+delete legacyAdditions.NSLocalNetworkUsageDescription;
+expect("Lite Info.plist", plist("crates", "kwikpaste-app"), legacyAdditions);
 
 const manifest = readJson("package.json");
 expect(
@@ -113,5 +109,5 @@ if (problems.length > 0) {
   process.exit(1);
 }
 say(
-  `ok  native bundle config keeps the 1.x identity, updater key and Info.plist; Tauri CLI pinned to ${CLI_VERSION}`,
+  `ok  native bundle config keeps the 1.x identity, updater key and Lite Info.plist; Tauri CLI pinned to ${CLI_VERSION}`,
 );

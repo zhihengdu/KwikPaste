@@ -6,7 +6,7 @@
 //   portable    exactly KwikPaste/KwikPaste.exe and KwikPaste/portable.txt: the 1.x portable updater
 //               takes the only .exe; the marker is the one 1.x ships.
 //   .app.tar.gz the only top-level entry is KwikPaste.app/, no ./ prefix, no AppleDouble (._*), no
-//               absolute or .. paths, the executable is 0755; Info.plist has the 19 keys of 1.4.0 with the
+//               absolute or .. paths, the executable is 0755; Info.plist has the 17 keys of Lite with the
 //               same identifier, executable and document types, and LSMinimumSystemVersion 10.15.
 //   e2e         no binary contains the e2e-overrides sentinel.
 //   size        the Windows installers stay within the budget in lib/size.mjs: warning above 6.5 MiB,
@@ -104,7 +104,7 @@ export const checkAppTarball = (buf, { product, version, identity }) => {
     const missing = contract.keys.filter((key) => !keys.includes(key));
     const extra = keys.filter((key) => !contract.keys.includes(key));
     problems.push(
-      `Info.plist keys differ from 1.4.0: missing ${JSON.stringify(missing)}, extra ${JSON.stringify(extra)}`,
+      `Info.plist keys differ from Lite: missing ${JSON.stringify(missing)}, extra ${JSON.stringify(extra)}`,
     );
   }
   for (const key of contract.versionKeys) {
