@@ -42,6 +42,7 @@ KwikPaste.exe --renderer=software
 - 防止快速滚动、反复打开窗口积累无效后台读取。
 - 保留关闭图标前已有的来源图标字段，重新开启后允许补取。
 - macOS 后台剪贴板回调使用 autoreleasepool；同系统序号的重复通知提前返回。
+- 修复 GitHub 安装包关闭更新器签名时同时跳过 macOS 应用签名的问题，保留 ad-hoc 应用签名与严格校验。
 
 ## 安装包选择
 

@@ -14,7 +14,7 @@
 // --pubkey <file>  (macOS) the public key the CLI compares the signing key with, instead of
 //                  crates/kwikpaste-updater/pubkey.txt (a throwaway key pair in dry runs).
 // --features <list> (macOS) pass Cargo features through to `tauri bundle`.
-// --no-sign        skips the updater signatures (no TAURI_SIGNING_PRIVATE_KEY).
+// --no-sign        skips updater signatures; macOS still signs the application bundle.
 //
 // Usage: node scripts/release/package-native.mjs --target <triple> --out <dir> [options]
 import { spawnSync } from "node:child_process";
@@ -163,6 +163,9 @@ const bundle = (cli, options, bundles, extraConfigs) => {
       JSON.stringify({ plugins: { updater: { pubkey: options.pubkey } } }),
     );
   }
+  if (!options.sign) {
+    configs.push(JSON.stringify({ bundle: { createUpdaterArtifacts: false } }));
+  }
   configs.push(...extraConfigs);
 
   const args = [
@@ -176,9 +179,6 @@ const bundle = (cli, options, bundles, extraConfigs) => {
   ];
   for (const config of configs) {
     args.push("--config", config);
-  }
-  if (!options.sign) {
-    args.push("--no-sign");
   }
   if (options.features) {
     args.push("--features", options.features);
@@ -324,9 +324,27 @@ const packageMacos = (cli, options, version, info, release) => {
   // Signed again under the versioned name, like the portable zip: the updater checks the file name in
   // the trusted comment, and the bundler signed the unversioned `<product>.app.tar.gz`.
   const tar = join(options.out, tarName);
-  copyFileSync(join(release, "bundle", "macos", `${product}.app.tar.gz`), tar);
   if (options.sign) {
+    copyFileSync(
+      join(release, "bundle", "macos", `${product}.app.tar.gz`),
+      tar,
+    );
     run(process.execPath, [cli, "signer", "sign", tar]);
+  } else {
+    // Keep the verified, signed app intact in both archives; no updater artifact is generated.
+    run("codesign", [
+      "--verify",
+      "--strict",
+      "--deep",
+      join(release, "bundle", "macos", `${product}.app`),
+    ]);
+    run(
+      "tar",
+      ["-czf", tar, "-C", join(release, "bundle", "macos"), `${product}.app`],
+      {
+        env: { ...process.env, COPYFILE_DISABLE: "1" },
+      },
+    );
   }
   produced.push(tarName);
   const dmgName = `${product}_${version}_${info.arch}.dmg`;

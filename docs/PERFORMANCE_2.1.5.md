@@ -12,6 +12,8 @@ Physical Footprint 来自 `vmmap -summary`；RSS 来自 `ps`，图片峰值 RSS 
 
 最终本地代码构建的 SHA-256 为 `86775c4163581378c3f5e67b0cd0a466f819dcd0458676ab0c040d196bf5483f`，对应应用代码提交 `e62dfd2ffe3b08609a2e821dda86ccb8acc23457`。隔离目录下 smoke、偏好设置与面板交互回归均通过，面板 90 项通过、0 失败。workspace 测试通过，其中 App 211 项、Core 470 项（另 5 项默认忽略）；clippy 与 release 编译通过。该本地测试身份二进制仍不等于 CI 的正式身份安装包。
 
+本地正式身份的 Apple Silicon 打包额外验证了应用包严格 codesign 校验、版本 / 内容契约和 DMG 校验和。发现 Tauri 的 `--no-sign` 同时跳过应用签名后，普通 GitHub 发布改为单独关闭更新器签名产物、保留 ad-hoc 应用签名，应用归档在签名校验后生成；未使用 Apple Developer 证书或公证。Windows CI 的首次检查还暴露了 macOS 深闲置尾部在 Windows 条件编译下的无用 return，已将整段深闲置计时限定为 macOS。
+
 ## 面板实测与限制
 
 以下各取一个完整采样轮次，是探索性对照，不能推导稳定的系统级收益。基线隐藏 / 唤起数据在首轮探针的偏好设置控制命令失败前已采集完成，偏好循环另起独立进程重跑。早期部分采样期间还运行过编译，系统压力不完全相同。
