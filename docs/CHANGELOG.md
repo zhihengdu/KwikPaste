@@ -2,6 +2,15 @@
 
 All notable changes to KwikPaste are documented here.
 
+## 2.1.5 - 2026-12-30
+
+- Lite: macOS ImageIO thumbnail downsampling preserves orientation, color and transparency, with the bounded Rust fallback retained.
+- Bound and cancel obsolete image, pagination and preview work; share the UI decoder permit and avoid reading large preview bodies twice.
+- Keep keyboard focus on the macOS clipboard panel when a hover preview appears.
+- Add persistent rich-text and source-icon capture controls, keeping existing defaults and history.
+- Validate hardware swap-chain resources before selecting an adapter; bound device recovery and allow auto mode to recover through WARP.
+- Keep all four desktop architectures and add WARP recovery and idle probes. Lite releases use the fork's GitHub packages and checksums independently of upstream update channels.
+
 ## 2.1.3 - 2026-12-22
 
 - Fixed the Windows clipboard panel sometimes opening together with KwikPaste when you press Win+V with Take Over Win+V turned on.

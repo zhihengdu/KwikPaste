@@ -1,4 +1,12 @@
-# KwikPaste Lite 2.1.4 发布说明草案
+# KwikPaste Lite 2.1.5
+
+本次基于 `ca582cf` 的 2.1.4 源码继续优化，保留删除同步、扩展与文件历史的边界，保留程序员规则、用户编号识别、自定义规则启停和默认低资源模式。完整中文更新说明见 [RELEASE_2.1.5.zh-CN.md](RELEASE_2.1.5.zh-CN.md)，实测及未验证范围见 [PERFORMANCE_2.1.5.md](PERFORMANCE_2.1.5.md)。
+
+2.1.5 使用 ImageIO 直接生成 macOS 缩略图；后台请求有界并可取消；正文预览和尺寸度量合并读取。新增富文本与来源图标开关，缺省均为开启，不改旧配置行为；图片收录继续复用现有开关。关闭只影响之后的收录与展示，不删除既有文本、图片或来源名称。
+
+正式版本使用唯一 `lite-v2.1.5` 标签。Fork 发布流程要求同一提交的 Native CI 通过，四架构打包和安装检查全部通过后建立完整草稿，下载与 SHA-256 检查后再公开。GitHub-only 安装包不使用上游私有签名，不生成自动更新清单，不改变客户端验签公钥，也不推送外部镜像。
+
+## 保留的精简行为与数据边界
 
 基线 `lite-v2.1.3` / `fc90167`。`c863f6f` 已裁掉 Windows 扩展打包，`16b5efd` 已裁掉同步和拓展服务并加入规则，`fc90167` 移除了 macOS 局域网声明。本次没有恢复这些服务。更新器仍有宿主和 UI，但 Lite 正式构建无上游生产更新源，不启动轮询、静默安装或使用统计。公告及反馈另受联网策略控制。
 
@@ -15,8 +23,8 @@
 
 合并旧备份时跳过旧文件行并计数；全库恢复保留兼容数据但不展示。覆盖恢复会替换当前库，先另存完整备份。可读导出不是全库备份。删除的旧设置键不再使用；保留旧顺序中的其他项目，废弃的打开分类回落为全部。旧配置缺少 `general.lowResource` 和 `general.renderer` 时分别取 `true` 和 `auto`。
 
-## 打包检查单
+## 版本与安装
 
-根 workspace 和锁文件为 `2.1.4`，`scripts/release/package-native.mjs` 从 workspace 解析版本。原生 `Native Release` 手工触发为 dry run；目前仅 `v2.*` 标签触发其正式发布，不为 Lite 打上游式标签，不把 dry run 的临时签名当生产签名。
+根 workspace 和锁文件为 `2.1.5`，关于页、Windows VERSIONINFO、安装器与 macOS Info.plist 均经现有脚本从 workspace 版本生成。旧 1.x 的 package.json、src-tauri 版本及历史配置夹具不参与原生版本解析，保持原样。
 
-计划从四个目标分别打包，保留既有文件名约定：`KwikPaste_2.1.4_<arch>.dmg`、`KwikPaste_2.1.4_<arch>-setup.exe`、`KwikPaste_2.1.4_<arch>_portable.zip`。macOS 为 Apple Silicon 和 Intel，Windows 为 x64 和 ARM64。发布前复核正式身份、Bundle/PE 版本、签名、安装升级、WARP 冒烟及离线备份恢复；仅在 Fork 发布，经人工核对后创建新标签。本文不代表已有安装包。
+保留 Apple Silicon / Intel DMG 及 app.tar.gz、Windows x64 / ARM64 安装版和便携版。发布附件还提供 `SHA256SUMS.txt`。安装选择见 [README](../README.md)，无 GPU 使用见 [WINDOWS_NO_GPU.md](WINDOWS_NO_GPU.md)。升级前备份数据库与资源；退出旧实例后覆盖安装。macOS 未使用上游 Apple 证书或公证，升级后可能需要重新授权辅助功能。

@@ -13,7 +13,7 @@ out=$(mktemp -d "${TMPDIR:-/tmp}/kwikpaste-perf.XXXXXX")
 echo "$out"
 export KWIKPASTE_SELFTEST=1
 sw_vers >"$out/system"; file "$exe" >>"$out/system"; shasum -a 256 "$exe" >>"$out/system"
-command_probe() { "$exe" "--selftest-$1" >>"$dir/commands" 2>&1; }
+command_probe() { "$exe" --selftest-platform "--selftest-$1" >>"$dir/commands" 2>&1; }
 # 等进程自己的事件，不把 sleep 后的空白窗口或上一次回调算成成功。
 wait_event() {
   local event=$1 count=$2 step
@@ -33,7 +33,7 @@ snapshot() {
 }
 for ((n=1;n<=${ROUNDS:-3};n++)); do
   dir="$out/$n"; mkdir "$dir"
-  export HOME="$dir" KWIKPASTE_PROBE_LOG="$dir/events"
+  export KWIKPASTE_SELFTEST_DATA_ROOT="$dir" KWIKPASTE_PROBE_LOG="$dir/events"
   "$exe" --selftest-platform --selftest-ui-panel >"$dir/log" 2>&1 & pid=$!
   trap 'kill "$pid" 2>/dev/null || :' EXIT
   sleep 3
@@ -52,7 +52,8 @@ for ((n=1;n<=${ROUNDS:-3};n++)); do
   command_probe show; wait_event shown 1; sleep 2; snapshot shown
   command_probe hide; wait_event hidden 1; start=$SECONDS
   for t in ${TIMES:-10 30 60 120 300}; do
-    delay=$((start+t-SECONDS)); if ((delay>0)); then sleep "$delay"; fi
+    # SECONDS 只有整秒精度，多等一秒，避免在 60 秒回收定时器之前提前采样。
+    delay=$((start+t+1-SECONDS)); if ((delay>0)); then sleep "$delay"; fi
     snapshot "hidden$t"
   done
   check_desktop
@@ -64,7 +65,7 @@ for ((n=1;n<=${ROUNDS:-3};n++)); do
       command_probe show; wait_event shown "$((i+2))"
       command_probe hide; wait_event hidden "$((i+2))"
     done
-    sleep 32; snapshot cycles
+    sleep "${SETTLE_SECONDS:-65}"; snapshot cycles
   fi
   if [[ ${PREF_CYCLES:-0} != 0 ]]; then
     for ((i=1;i<=PREF_CYCLES;i++)); do
@@ -72,7 +73,7 @@ for ((n=1;n<=${ROUNDS:-3};n++)); do
       command_probe pref-open; wait_event pref_open "$i"
       command_probe pref-close; wait_event pref_close "$i"
     done
-    sleep 32; snapshot preferences
+    sleep "${SETTLE_SECONDS:-65}"; snapshot preferences
   fi
   if [[ ${DIAG:-0} == 1 ]]; then
     top -l 2 -pid "$pid" >"$dir/top" || :
