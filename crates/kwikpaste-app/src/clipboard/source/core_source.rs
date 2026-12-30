@@ -434,10 +434,9 @@ impl ClipboardSource for CoreSource {
         let core = self.core.clone();
 
         async move {
-            let (payload, metrics) =
-                futures::try_join!(core.preview_payload(&id), core.preview_metrics(&id))?;
-            Ok(payload
-                .zip(metrics)
+            Ok(core
+                .preview_with_metrics(&id)
+                .await?
                 .map(|(payload, metrics)| Preview { payload, metrics }))
         }
         .boxed()

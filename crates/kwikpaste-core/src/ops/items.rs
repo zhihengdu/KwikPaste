@@ -10,7 +10,7 @@ use serde::Serialize;
 use sqlx::SqlitePool;
 
 use crate::clipboard::{
-    self, build_item_with_settings, materialize_source, resolve_fragment, split_words,
+    self, build_item_with_settings, capture_source, resolve_fragment, split_words,
     validate_image_file_name, ClipboardFragment, ClipboardPayload, ClipboardReader, WordSplit,
 };
 use crate::db::items::{
@@ -749,8 +749,9 @@ impl Core {
                 clipboard::persist::auto_group(&settings.clipboard.auto_group_rules, &src.id)
             });
 
-            let source_app =
-                source.map(|src| materialize_source(&core.0.app_icons, Some(&core.0.apps), src));
+            let source_app = source.map(|src| {
+                capture_source(&core.0, src, settings.clipboard.capture.show_source_icons)
+            });
             if let Some(src) = &source_app {
                 item.source_app_id = Some(src.id.clone());
             }

@@ -126,9 +126,7 @@ impl ImageStore {
         }
 
         let origin_path = self.origin_path(file_name);
-        let origin_bytes = std::fs::read(&origin_path)
-            .with_context(|| format!("failed to read origin image {origin_path:?}"))?;
-        let thumb_bytes = encode_thumbnail(&origin_bytes)?;
+        let thumb_bytes = encode_thumbnail(&origin_path)?;
         write_if_absent(&thumb_path, &thumb_bytes)?;
         Ok(thumb_path)
     }
@@ -151,8 +149,13 @@ impl ImageStore {
             .map_err(|err| AppError::Clipboard(format!("thumbnail semaphore closed: {err}")))?;
         let store = self.clone();
         let file_name = file_name.to_owned();
-        tokio::task::spawn_blocking(move || store.ensure_thumbnail(&file_name))
-            .await
+        let work = tokio::task::spawn_blocking(move || {
+            // 外层读取 future 取消后也要等正在运行的解码真正结束才交回许可。
+            let _permit = _permit;
+            store.ensure_thumbnail(&file_name)
+        });
+        let _cancel = crate::runtime::CancelOnDrop(work.abort_handle());
+        work.await
             .map_err(|err| AppError::Clipboard(format!("thumbnail task join failed: {err}")))?
     }
 
@@ -279,12 +282,9 @@ pub fn validate_image_file_name(file_name: &str) -> Result<()> {
     Ok(())
 }
 
-/// 同时生成缩略图的张数：留一半核心给采集、检索和 UI，且至少 1、最多 4。
+/// 磁盘缩略图串行生成，避免多个窗口同时解码大原图或重复写入同一个文件。
 fn thumbnail_parallelism() -> usize {
-    std::thread::available_parallelism()
-        .map(|n| n.get() / 2)
-        .unwrap_or(1)
-        .clamp(1, 4)
+    1
 }
 
 /// 分片子目录名：取来源串前 2 个字节（hash 恒为 hex，必有 2 位）；
@@ -353,8 +353,16 @@ fn remove_dir_if_empty(dir: Option<&Path>) {
 /// 把原图 PNG 字节解码 → 生成缩略图（最长边 <= [`THUMBNAIL_MAX`]，保持比例）→ 重新编码 PNG。
 /// 原图可能来自同步或备份导入，解码按 [`crate::imaging`] 的上限。编码交给 clipboard-rs：
 /// 泛型在它那里单态化，享受它的 opt-level 3（见根 Cargo.toml）。
-fn encode_thumbnail(png_bytes: &[u8]) -> Result<Vec<u8>> {
-    let image = crate::imaging::from_bytes(png_bytes)
+fn encode_thumbnail(path: &Path) -> Result<Vec<u8>> {
+    #[cfg(target_os = "macos")]
+    if let Some(thumb) = crate::imaging::image_io::disk_thumbnail(path, THUMBNAIL_MAX)? {
+        let mut encoded = std::io::Cursor::new(Vec::new());
+        thumb
+            .write_to(&mut encoded, image::ImageFormat::Png)
+            .map_err(clip_err)?;
+        return Ok(encoded.into_inner());
+    }
+    let image = crate::imaging::open(path)
         .and_then(image::ImageReader::decode)
         .map_err(clip_err)?;
     let thumb = RustImageData::from_dynamic_image(image.thumbnail(THUMBNAIL_MAX, THUMBNAIL_MAX));

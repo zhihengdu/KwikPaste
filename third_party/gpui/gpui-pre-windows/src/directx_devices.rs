@@ -208,6 +208,14 @@ pub enum RendererMode {
 
 static MODE: std::sync::OnceLock<RendererMode> = std::sync::OnceLock::new();
 static SOFTWARE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+// [kwikpaste patch 0019] A failed hardware recovery stays on WARP for this process.
+static FALLBACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn fallback_after_recovery_failure() {
+    if MODE.get().copied().unwrap_or_default() == RendererMode::Auto {
+        FALLBACK.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
 
 pub fn configure_renderer(mode: RendererMode) -> Result<()> {
     MODE.set(mode).map_err(|_| anyhow::anyhow!("renderer already configured"))
@@ -230,7 +238,9 @@ fn get_adapter(
     let mode = MODE.get().copied().unwrap_or_default();
     let simulate = std::env::var_os("KWIKPASTE_SELFTEST").is_some_and(|v| v == "1")
         && std::env::args_os().any(|v| v == "--selftest-no-hardware");
-    if mode != RendererMode::Software && !simulate {
+    if mode != RendererMode::Software && !simulate
+        && !FALLBACK.load(std::sync::atomic::Ordering::Acquire) // [kwikpaste patch 0019]
+    {
         for index in 0.. {
             let base = match unsafe { dxgi_factory.EnumAdapters(index) } {
                 Ok(base) => base,
@@ -245,6 +255,15 @@ fn get_adapter(
                 .inspect_err(|err| log::warn!("D3D11 adapter {index}: {err:#}"))
                 && let Some(context) = context
             {
+                // [kwikpaste patch 0019] Creation alone does not prove swap-chain or shader support.
+                let candidate = DirectXDevices {
+                    adapter: adapter.clone(), dxgi_factory: dxgi_factory.clone(),
+                    device: device.clone(), device_context: context.clone(),
+                };
+                if let Err(err) = crate::directx_renderer::validate_hardware(&candidate) {
+                    log::warn!("D3D11 adapter {index} resources: {err:#}");
+                    continue;
+                }
                 log::info!("renderer=hardware {}", String::from_utf16_lossy(&desc.Description).trim_end_matches('\0'));
                 SOFTWARE.store(false, std::sync::atomic::Ordering::Release);
                 return Ok((adapter, device, context, level));

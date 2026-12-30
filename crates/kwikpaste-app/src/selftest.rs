@@ -24,6 +24,8 @@ use crate::{
 
 const ENV: &str = "KWIKPASTE_SELFTEST";
 const PREFIX: &str = "--selftest-";
+/// 只在双重自测开关生效时使用，性能探针无需修改 HOME 或真实数据目录。
+pub const DATA_ROOT: &str = "KWIKPASTE_SELFTEST_DATA_ROOT";
 
 /// 冒烟：显示面板，几秒后检查确实出过帧并正常退出。CI 看退出码。
 pub const SMOKE: &str = "--selftest-smoke";
@@ -146,7 +148,7 @@ pub fn kind() -> Option<&'static str> {
 
 /// 本进程是平台探针本身（`--selftest-platform`）或者给它转交命令的后启动实例。
 fn platform_probe() -> bool {
-    const COMMANDS: [&str; 17] = [
+    const COMMANDS: [&str; 19] = [
         COUNT,
         VSYNC_DEAD,
         DISPLAY_SLEEP,
@@ -164,6 +166,8 @@ fn platform_probe() -> bool {
         IME_NATIVE,
         REAL_CLIPBOARD,
         READ_NOW,
+        PREF_OPEN,
+        PREF_CLOSE,
     ];
 
     env_enabled()
@@ -485,6 +489,31 @@ fn preferences(cx: &mut App) {
         } else {
             false
         };
+        let lightweight_capture_checked = if let Some(core) = core.clone() {
+            let before = core.settings().clipboard.capture;
+            let patch = json!({
+                "clipboard": {"capture": {
+                    "image": !before.image,
+                    "keepRichText": !before.keep_rich_text,
+                    "showSourceIcons": !before.show_source_icons
+                }}
+            });
+            let changed = core.update_settings(patch).await.is_ok()
+                && core.settings().clipboard.capture.image != before.image
+                && core.settings().clipboard.capture.keep_rich_text != before.keep_rich_text
+                && core.settings().clipboard.capture.show_source_icons != before.show_source_icons;
+            let restored = core
+                .update_settings(json!({"clipboard": {"capture": before}}))
+                .await
+                .is_ok();
+            changed && restored
+        } else {
+            false
+        };
+        log::info!("preferences lightweight capture checked={lightweight_capture_checked}");
+        if !lightweight_capture_checked {
+            std::process::exit(1);
+        }
         let shortcut_conflict_checked = crate::preferences::view::shortcut_conflicts(
             "Alt+X",
             "X+Alt",

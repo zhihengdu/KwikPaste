@@ -61,9 +61,9 @@ impl<B: ClipboardBackend> ClipboardReader<B> {
                         if let Some(image) = self.read_image()? {
                             return Ok(Some(ClipboardPayload::Image(image)));
                         }
-                    } else if self.backend.has(ClipboardFormat::Rtf) {
+                    } else if capture.keep_rich_text && self.backend.has(ClipboardFormat::Rtf) {
                         if text_payload.is_none() {
-                            text_payload = Some(self.read_text_payload()?);
+                            text_payload = Some(self.read_text_payload(capture)?);
                         }
                         if let Some(image) = text_payload
                             .as_ref()
@@ -76,16 +76,22 @@ impl<B: ClipboardBackend> ClipboardReader<B> {
                 }
                 CaptureKind::Html | CaptureKind::Rtf | CaptureKind::Text => {
                     if text_payload.is_none() {
-                        text_payload = Some(self.read_text_payload()?);
+                        text_payload = Some(self.read_text_payload(capture)?);
                     }
 
-                    let Some(text) = text_payload.as_ref().and_then(|payload| payload.as_ref())
-                    else {
-                        continue;
-                    };
-
-                    if text_contains_kind(text, kind) {
-                        let text = self.embed_temp_images(text.clone(), capture);
+                    if text_payload
+                        .as_ref()
+                        .and_then(Option::as_ref)
+                        .is_some_and(|text| text_contains_kind(text, kind))
+                    {
+                        let Some(text) = text_payload.take().flatten() else {
+                            continue;
+                        };
+                        let text = if capture.image && text.html.is_some() {
+                            self.embed_temp_images(text, capture)
+                        } else {
+                            text
+                        };
                         return Ok(Some(ClipboardPayload::Text(text)));
                     }
                 }
@@ -145,14 +151,19 @@ impl<B: ClipboardBackend> ClipboardReader<B> {
         if self.backend.has(ClipboardFormat::Files) {
             return Ok(None);
         }
-        Ok(self.read_text_payload()?.map(ClipboardPayload::Text))
+        Ok(self
+            .read_text_payload(&Capture::default())?
+            .map(ClipboardPayload::Text))
     }
 
     /// 读取剪贴板中的文本族表示，包含纯文本、HTML 和 RTF。
-    fn read_text_payload(&self) -> Result<Option<TextPayload>> {
+    fn read_text_payload(&self, capture: &Capture) -> Result<Option<TextPayload>> {
         let has_text = self.backend.has(ClipboardFormat::Text);
-        let has_html = self.backend.has(ClipboardFormat::Html);
-        let has_rtf = self.backend.has(ClipboardFormat::Rtf);
+        let has_html =
+            capture.is_enabled(CaptureKind::Html) && self.backend.has(ClipboardFormat::Html);
+        let has_rtf = capture.keep_rich_text
+            && (capture.rtf || capture.image)
+            && self.backend.has(ClipboardFormat::Rtf);
         if !has_text && !has_html && !has_rtf {
             return Ok(None);
         }
@@ -604,6 +615,41 @@ mod tests {
                 width: 7,
                 height: 5,
             }))
+        );
+    }
+
+    #[test]
+    fn lightweight_capture_keeps_exact_plain_text_without_other_payloads() {
+        let original = "  \tconst 名字 = '🌲';\r\n";
+        let state = MemoryState {
+            text: Some(original.into()),
+            html: Some("<code>HTML</code>".into()),
+            rtf: Some("RTF".into()),
+            png: Some(sample_png(32, 16)),
+            ..Default::default()
+        };
+        let capture = Capture {
+            image: false,
+            keep_rich_text: false,
+            ..Default::default()
+        };
+        assert_eq!(
+            read(state, &capture),
+            Some(ClipboardPayload::Text(TextPayload {
+                text: original.into(),
+                html: None,
+                rtf: None
+            }))
+        );
+        let old: Capture = serde_json::from_str(r#"{"image":false,"html":false}"#).unwrap();
+        assert!(old.show_source_icons && old.keep_rich_text && !old.html && !old.image);
+        let changed = Capture {
+            show_source_icons: false,
+            ..capture
+        };
+        assert_eq!(
+            serde_json::from_value::<Capture>(serde_json::to_value(&changed).unwrap()).unwrap(),
+            changed
         );
     }
 

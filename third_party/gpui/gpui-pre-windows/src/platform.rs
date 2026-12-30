@@ -410,6 +410,7 @@ impl WindowsPlatform {
                 let vsync_provider = VSyncProvider::new();
                 // [kwikpaste patch 0003] (detected at, attempts made) while recovering.
                 let mut recovery: Option<(std::time::Instant, usize)> = None;
+                let mut recovery_paused = false; // [kwikpaste patch 0019] Bounded retries.
                 loop {
                     // [kwikpaste patch 0001] No visible window: park (device-lost is still
                     // polled once per second) instead of waking at the refresh rate.
@@ -435,9 +436,11 @@ impl WindowsPlatform {
                     } else {
                         crate::vsync::park_vsync_thread(std::time::Duration::from_secs(1));
                     }
-                    let lost = check_device_lost(&directx_device.device)
-                        || invalidate_devices.fetch_and(false, Ordering::Acquire)
-                        || crate::directx_devices::take_recheck_request();
+                    // [kwikpaste patch 0019] Exhaustion waits for explicit wake/recheck or app restart.
+                    let recheck = crate::directx_devices::take_recheck_request();
+                    if recheck { recovery_paused = false; }
+                    let lost = !recovery_paused && (check_device_lost(&directx_device.device)
+                        || invalidate_devices.fetch_and(false, Ordering::Acquire) || recheck);
                     if lost && recovery.is_none() {
                         crate::directx_devices::note_device_lost();
                         recovery = Some((std::time::Instant::now(), 0));
@@ -472,11 +475,15 @@ impl WindowsPlatform {
                                     "device-loss recovery attempt {} failed: {reason}",
                                     *attempt + 1
                                 );
+                                // [kwikpaste patch 0019] Auto recovery retries on software after failure.
+                                crate::directx_devices::fallback_after_recovery_failure();
                                 *attempt += 1;
                                 if *attempt
                                     >= crate::directx_devices::RECOVERY_SCHEDULE_MS.len()
                                 {
                                     crate::directx_devices::note_recovery_failing();
+                                    recovery_paused = true; // [kwikpaste patch 0019]
+                                    recovery = None;
                                 }
                             }
                         }

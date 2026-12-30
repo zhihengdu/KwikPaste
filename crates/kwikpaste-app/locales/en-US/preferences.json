@@ -99,17 +99,71 @@
     "action": "Action",
     "actions": {
       "ignore": "Exclude",
+      "include": "Include",
       "sensitive": "Sensitive",
-      "snippet": "Quick snippet",
-      "include": "Include"
+      "snippet": "Quick snippet"
     },
     "add": "Add rule",
-    "delete": "Delete",
-    "edit": "Edit rule",
+    "builtin": "Built-in",
+    "builtins": {
+      "base64": "Possible Base64",
+      "camel": "camelCase",
+      "code": "Code",
+      "command": "Command line",
+      "commit": "Git commit hash",
+      "dateTime": "Date and time",
+      "digits": "Digits",
+      "domain": "Domain",
+      "email": "Email",
+      "ip": "IP address",
+      "json": "JSON",
+      "kebab": "kebab-case",
+      "letters": "English letters",
+      "log": "Multiline log",
+      "macPath": "macOS path",
+      "markdown": "Markdown",
+      "mixed": "Alphanumeric ID",
+      "snake": "snake_case",
+      "sql": "SQL",
+      "stack": "Stack trace",
+      "text": "Plain text (fallback)",
+      "url": "URL",
+      "userId": "User / business ID",
+      "uuid": "UUID",
+      "windowsPath": "Windows path"
+    },
     "cleanup": "History cleanup settings",
+    "commands": "Command names (space-separated)",
+    "custom": "Custom",
+    "dash": "Hyphen required",
+    "default": "Default policy",
+    "delete": "Delete",
+    "description": "Description",
+    "digit": "Digit required",
+    "edit": "Edit rule",
+    "enabled": "Enabled",
     "fromTemplate": "Add from template",
+    "hit": "Matched",
+    "letter": "Letter required",
+    "max": "Max length",
+    "min": "Min length",
+    "miss": "No match",
+    "mode": "Match mode",
+    "modes": {
+      "contains": "Contains",
+      "detect": "Built-in detection",
+      "exact": "Exact",
+      "legacy": "Legacy regex",
+      "prefix": "Prefix",
+      "regex": "Regular expression",
+      "suffix": "Suffix"
+    },
     "name": "Name",
+    "order": "Lower numbers win. The first match decides inclusion. Plain text is last. Sensitive protection and snippets apply independently.",
     "pattern": "Expression",
+    "priority": "Priority",
+    "reset": "Reset",
+    "run": "Test",
     "templates": {
       "identity": "Mainland ID number",
       "ipv4": "IPv4 address",
@@ -119,62 +173,8 @@
       "tracking": "CN tracking number"
     },
     "test": "Test text",
-    "builtins": {
-      "uuid": "UUID",
-      "json": "JSON",
-      "sql": "SQL",
-      "command": "Command line",
-      "stack": "Stack trace",
-      "log": "Multiline log",
-      "markdown": "Markdown",
-      "code": "Code",
-      "url": "URL",
-      "email": "Email",
-      "ip": "IP address",
-      "domain": "Domain",
-      "windowsPath": "Windows path",
-      "macPath": "macOS path",
-      "dateTime": "Date and time",
-      "commit": "Git commit hash",
-      "base64": "Possible Base64",
-      "userId": "User / business ID",
-      "digits": "Digits",
-      "letters": "English letters",
-      "mixed": "Alphanumeric ID",
-      "snake": "snake_case",
-      "camel": "camelCase",
-      "kebab": "kebab-case",
-      "text": "Plain text (fallback)"
-    },
-    "modes": {
-      "detect": "Built-in detection",
-      "exact": "Exact",
-      "contains": "Contains",
-      "prefix": "Prefix",
-      "suffix": "Suffix",
-      "regex": "Regular expression",
-      "legacy": "Legacy regex"
-    },
-    "mode": "Match mode",
-    "priority": "Priority",
-    "enabled": "Enabled",
-    "min": "Min length",
-    "max": "Max length",
-    "commands": "Command names (space-separated)",
-    "description": "Description",
-    "digit": "Digit required",
-    "letter": "Letter required",
-    "dash": "Hyphen required",
-    "reset": "Reset",
-    "builtin": "Built-in",
-    "custom": "Custom",
-    "run": "Test",
     "valid": "Valid",
-    "hit": "Matched",
-    "miss": "No match",
-    "winner": "Decision rule",
-    "default": "Default policy",
-    "order": "Lower numbers win. The first match decides inclusion. Plain text is last. Sensitive protection and snippets apply independently."
+    "winner": "Decision rule"
   },
   "feedback": {
     "attachments": "Included",
@@ -525,6 +525,9 @@
       "capture": {
         "title": "Capture"
       },
+      "captureRules": {
+        "title": "Text Matching Rules"
+      },
       "cards": {
         "title": "Cards"
       },
@@ -554,9 +557,6 @@
       },
       "localData": {
         "title": "Data Management"
-      },
-      "captureRules": {
-        "title": "Text Matching Rules"
       },
       "organizeRules": {
         "title": "Organization Rules"
@@ -771,6 +771,10 @@
         }
       },
       "capture": {
+        "keepRichText": {
+          "description": "When off, skip HTML and RTF. Enable Text to keep plain text.",
+          "title": "Keep rich text formatting"
+        },
         "kinds": {
           "description": "Unchecked types are not saved to history.",
           "title": "Content Types to Save"
@@ -795,22 +799,13 @@
         "screenshotApps": {
           "description": "Images copied from these apps are credited to the app under the pointer. Ignored apps and auto-group rules still go by the screenshot tool.",
           "title": "Screenshot Tools"
+        },
+        "showSourceIcons": {
+          "description": "When off, skip icon extraction. App names and filters remain available.",
+          "title": "Show source app icons"
         }
       },
       "control": {
-        "lowResource": {
-          "title": "Low resource mode",
-          "description": "Reduce motion, disable blur and release list and icon caches on hide."
-        },
-        "renderer": {
-          "title": "Renderer",
-          "description": "Restart to apply. Auto prefers hardware and falls back to WARP.",
-          "options": {
-            "auto": "Auto",
-            "hardware": "Hardware",
-            "software": "Software (WARP)"
-          }
-        },
         "autoStart": {
           "macos": {
             "title": "Launch at Login"
@@ -829,9 +824,22 @@
             "title": "Taskbar Icon"
           }
         },
+        "lowResource": {
+          "description": "Reduce motion, disable blur and release list and icon caches on hide.",
+          "title": "Low resource mode"
+        },
         "offlineMode": {
           "description": "Disable online announcements and feedback.",
           "title": "Offline Mode"
+        },
+        "renderer": {
+          "description": "Restart to apply. Auto prefers hardware and falls back to WARP.",
+          "options": {
+            "auto": "Auto",
+            "hardware": "Hardware",
+            "software": "Software (WARP)"
+          },
+          "title": "Renderer"
         },
         "reopenOnboarding": {
           "controlLabel": "Open",

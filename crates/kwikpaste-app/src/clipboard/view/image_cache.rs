@@ -16,10 +16,15 @@ use std::{
     sync::Arc,
 };
 
+#[cfg(target_os = "macos")]
+use kwikpaste_core::imaging::image_io;
+
 use gpui::{App, Context, RenderImage, Task, Window};
 
 /// 同时限制条目数，避免失败项或极小图标无限增长。
 pub const CAPACITY: usize = 64;
+/// 未完成的请求只排少量可见项，完成通知会让其余可见项在下一帧继续请求。
+const MAX_PENDING: usize = 8;
 
 /// 缓存键：同一文件按修改时间、显示尺寸分别缓存。
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -40,14 +45,7 @@ impl ImageKey {
     }
 }
 
-/// 图片缩放方式。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ResizeMode {
-    /// 缩放到目标宽高，供剪贴板缩略图使用。
-    Exact,
-    /// 等比缩放到目标方框内，供图标使用。
-    Contain,
-}
+pub use kwikpaste_core::imaging::ResizeMode;
 
 /// 一次查询的结果。
 #[derive(Clone, Debug)]
@@ -57,8 +55,11 @@ pub enum ImageState {
     Failed,
 }
 
+/// 列表、图标和原图窗口共用许可，异步等待不占用后台线程。
+pub(super) static DECODER: futures::lock::Mutex<()> = futures::lock::Mutex::new(());
+
 enum Slot {
-    Loading(#[allow(dead_code)] Task<()>),
+    Loading { _task: Task<()>, ticket: Arc<()> },
     Ready(Arc<RenderImage>),
     Failed,
 }
@@ -83,8 +84,6 @@ pub struct KpImageCache {
     frame_start: u64,
     stats: CacheStats,
     capacity: usize,
-    /// 每个列表串行解码，取消排队的任务不占用解码线程。
-    decoder: Arc<futures::lock::Mutex<()>>,
     byte_limit: u64,
 }
 
@@ -96,7 +95,6 @@ impl Default for KpImageCache {
             frame_start: u64::MAX,
             stats: CacheStats::default(),
             capacity: CAPACITY,
-            decoder: Default::default(),
             byte_limit: u64::MAX,
         }
     }
@@ -117,6 +115,10 @@ impl KpImageCache {
 
     /// 缩略图缓存按目标 BGRA 字节预留，包含排队中尚未完成的解码。
     pub fn set_thumbnail_budget(&mut self, low: bool) {
+        // 保留上一帧仍可见的排队任务，快速滚过且连续一帧未再请求的立即撤销。
+        self.entries.retain(|_, entry| {
+            entry.used >= self.frame_start || !matches!(entry.slot, Slot::Loading { .. })
+        });
         self.frame_start = self.clock + 1;
         self.byte_limit = if low { 2 } else { 8 } * 1024 * 1024;
     }
@@ -146,7 +148,7 @@ impl KpImageCache {
         if let Some(entry) = self.entries.get_mut(&key) {
             entry.used = self.clock;
             return match &entry.slot {
-                Slot::Loading(_) => ImageState::Loading,
+                Slot::Loading { .. } => ImageState::Loading,
                 Slot::Ready(image) => ImageState::Ready(image.clone()),
                 Slot::Failed => ImageState::Failed,
             };
@@ -154,6 +156,15 @@ impl KpImageCache {
 
         if key.width == 0 || key.height == 0 {
             return ImageState::Failed;
+        }
+        if self
+            .entries
+            .values()
+            .filter(|entry| matches!(entry.slot, Slot::Loading { .. }))
+            .count()
+            >= MAX_PENDING
+        {
+            return ImageState::Loading;
         }
 
         // 当前帧可见行不能相互驱逐，否则高 DPI 窗口会循环解码同一批图片。
@@ -164,11 +175,15 @@ impl KpImageCache {
                 break;
             }
         }
-        let task = self.spawn_decode(key.clone(), cx);
+        let ticket = Arc::new(());
+        let task = self.spawn_decode(key.clone(), Arc::downgrade(&ticket), cx);
         self.entries.insert(
             key,
             Entry {
-                slot: Slot::Loading(task),
+                slot: Slot::Loading {
+                    _task: task,
+                    ticket,
+                },
                 used: self.clock,
             },
         );
@@ -225,22 +240,27 @@ impl KpImageCache {
         true
     }
 
-    fn spawn_decode(&mut self, key: ImageKey, cx: &mut Context<Self>) -> Task<()> {
-        let path = key.path.to_path_buf();
-        let (width, height) = (key.width, key.height);
-        let resize = key.resize;
-        let decoder = self.decoder.clone();
-        let decode = cx.background_executor().spawn(async move {
-            let _permit = decoder.lock().await;
-            match resize {
+    /// 票据只由当前缓存项持有。即便同一个键被删除后重建，也不能接收上一次的解码结果。
+    fn spawn_decode(
+        &self,
+        key: ImageKey,
+        ticket: std::sync::Weak<()>,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        let path = key.path.clone();
+        let (width, height, resize) = (key.width, key.height, key.resize);
+        let queued = ticket.clone();
+        let job = cx.background_executor().spawn(async move {
+            let _permit = DECODER.lock().await;
+            queued.upgrade()?;
+            Some(match resize {
                 ResizeMode::Exact => decode(&path, width, height),
                 ResizeMode::Contain => decode_contained(&path, width, height),
-            }
+            })
         });
-
         cx.spawn(async move |this, cx| {
-            let result = decode.await;
-            this.update(cx, |cache, cx| cache.finish(&key, result, cx))
+            let Some(result) = job.await else { return };
+            this.update(cx, |cache, cx| cache.finish(&key, &ticket, result, cx))
                 .ok();
         })
     }
@@ -248,6 +268,7 @@ impl KpImageCache {
     fn finish(
         &mut self,
         key: &ImageKey,
+        ticket: &std::sync::Weak<()>,
         result: anyhow::Result<RenderImage>,
         cx: &mut Context<Self>,
     ) {
@@ -255,6 +276,15 @@ impl KpImageCache {
             return;
         };
 
+        let current = match &entry.slot {
+            Slot::Loading {
+                ticket: current, ..
+            } => Arc::downgrade(current),
+            _ => return,
+        };
+        if !ticket.ptr_eq(&current) {
+            return;
+        }
         entry.slot = match result {
             Ok(image) => {
                 self.stats.decoded += 1;
@@ -305,7 +335,7 @@ pub fn decode_contained(path: &Path, width: u32, height: u32) -> anyhow::Result<
     Ok(RenderImage::new(vec![image::Frame::new(pixels)]))
 }
 
-/// Windows 走 WIC 按目标尺寸解码；WebP（WIC 要可选系统扩展）和 ICO（多帧选取规则不同）与 macOS 一样走 crate。
+/// 先限制目标缓冲，再由系统缩放；兼容路径仍使用 Core 的解码上限。
 fn decode_pixels(
     path: &Path,
     width: u32,
@@ -328,24 +358,37 @@ fn decode_pixels(
         let (source_width, source_height) = reader.into_dimensions()?;
         kwikpaste_core::imaging::check_rgba_size(source_width, source_height)?;
         anyhow::ensure!(source_width > 0 && source_height > 0, "empty source image");
-        let (width, height) = match resize {
-            ResizeMode::Exact => (width, height),
-            ResizeMode::Contain => {
-                // 与 image::resize 一样四舍五入，并允许把小图放大。
-                let ratio = (f64::from(width) / f64::from(source_width))
-                    .min(f64::from(height) / f64::from(source_height));
-                (
-                    (f64::from(source_width) * ratio).round().max(1.) as u32,
-                    (f64::from(source_height) * ratio).round().max(1.) as u32,
-                )
-            }
-        };
+        let (width, height) = resize.dimensions(width, height, source_width, source_height);
         let pixels = kwikpaste_os::win::imaging::decode_bgra(path, width, height)?;
         return image::RgbaImage::from_raw(width, height, pixels)
             .ok_or_else(|| anyhow::anyhow!("invalid WIC pixel buffer"));
     }
 
-    let image = reader.decode()?;
+    #[cfg(target_os = "macos")]
+    if matches!(
+        reader.format(),
+        Some(image::ImageFormat::Jpeg | image::ImageFormat::Png)
+    ) && let Some(pixels) = image_io::thumbnail(path, width, height, resize)?
+    {
+        return Ok(pixels);
+    }
+    decode_rust(reader, width, height, resize)
+}
+
+/// 系统解码器不支持时保留原有格式，并按 EXIF 修正旋转和镜像。
+fn decode_rust(
+    reader: image::ImageReader<std::io::BufReader<std::fs::File>>,
+    width: u32,
+    height: u32,
+    resize: ResizeMode,
+) -> anyhow::Result<image::RgbaImage> {
+    use image::ImageDecoder as _;
+    let mut decoder = reader.into_decoder()?;
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut image = kwikpaste_core::imaging::decode(decoder)?;
+    image.apply_orientation(orientation);
     let image = match resize {
         ResizeMode::Exact if image.width() == width && image.height() == height => image,
         ResizeMode::Exact => {

@@ -42,7 +42,15 @@ pub fn start() -> anyhow::Result<StartedCore> {
         version,
         env: identity.env,
     };
-    let paths = CorePaths::for_native(identity.identifier, identity.env)?;
+    let paths = if crate::selftest::active()
+        && let Some(root) = std::env::var_os(crate::selftest::DATA_ROOT)
+    {
+        let root = std::path::PathBuf::from(root);
+        anyhow::ensure!(root.is_absolute(), "selftest data root must be absolute");
+        CorePaths::new(identity.env, root.join("data"), root.join("logs"), None)
+    } else {
+        CorePaths::for_native(identity.identifier, identity.env)?
+    };
     let options = CoreOptions {
         locale: kwikpaste_os::locale::system_locale(),
         fixture_apps: crate::selftest::active(),

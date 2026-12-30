@@ -17,7 +17,7 @@ use anyhow::anyhow;
 use clipboard_rs::{ClipboardHandler, ClipboardWatcher, ClipboardWatcherContext, WatcherShutdown};
 use tokio::sync::OwnedRwLockReadGuard;
 
-use super::apps_registry::materialize_source;
+use super::apps_registry::capture_source;
 use super::backend::{ClipboardBackend, SystemClipboard};
 use super::formats::PrivateFormat;
 use super::ingest::build_item_with_settings;
@@ -266,7 +266,8 @@ pub(crate) fn capture_change<B: ClipboardBackend>(
         ClipboardKind::Image => captured.or(source),
         _ => source,
     };
-    let source_app = source.map(|src| materialize_source(&core.app_icons, Some(&core.apps), src));
+    let source_app =
+        source.map(|src| capture_source(core, src, settings.clipboard.capture.show_source_icons));
     if let Some(src) = &source_app {
         item.source_app_id = Some(src.id.clone());
     }
@@ -364,15 +365,25 @@ struct ClipboardChangeHandler {
 
 impl ClipboardHandler for ClipboardChangeHandler {
     fn on_clipboard_change(&mut self) {
+        #[cfg(target_os = "macos")]
+        objc2::rc::autoreleasepool(|_| self.handle_change());
+        #[cfg(target_os = "windows")]
+        self.handle_change();
+    }
+}
+
+impl ClipboardChangeHandler {
+    /// 先排除来自同一系统序号的重复通知，再获取应用和光标信息。
+    fn handle_change(&mut self) {
+        if self.handled_seq.is_some() && clipboard_sequence() == self.handled_seq {
+            return;
+        }
         // 截图工具在松开鼠标时就复制，光标还停在选区里；等剪贴板静下来再取，可能已经移走了。
         let cursor = self
             .core
             .upgrade()
             .and_then(|core| core.platform().cursor_position());
 
-        if self.handled_seq.is_some() && clipboard_sequence() == self.handled_seq {
-            return;
-        }
         self.handled_seq = wait_for_settled_clipboard();
 
         let Some(core) = self.core.upgrade() else {

@@ -156,6 +156,15 @@ impl DirectXRendererDevices {
     }
 }
 
+// [kwikpaste patch 0019] Validate the hardware resource path before committing to an adapter.
+pub(crate) fn validate_hardware(devices: &DirectXDevices) -> Result<()> {
+    let devices = DirectXRendererDevices::new(devices, false)?;
+    let _resources = DirectXResources::new(&devices, 1, 1, HWND::default(), false)?;
+    let _globals = DirectXGlobalElements::new(&devices.device)?;
+    let _pipelines = DirectXRenderPipelines::new(&devices.device)?;
+    Ok(())
+}
+
 impl DirectXRenderer {
     pub(crate) fn new(
         hwnd: HWND,
@@ -275,7 +284,8 @@ impl DirectXRenderer {
     }
 
     fn handle_device_lost_impl(&mut self, directx_devices: &DirectXDevices) -> Result<()> {
-        let disable_direct_composition = self.disable_direct_composition;
+        // [kwikpaste patch 0019] Recovery can replace hardware with WARP.
+        let disable_direct_composition = self.disable_direct_composition || crate::software_renderer();
 
         unsafe {
             #[cfg(debug_assertions)]
@@ -337,6 +347,7 @@ impl DirectXRenderer {
         self.globals = globals;
         self.pipelines = pipelines;
         self.direct_composition = direct_composition;
+        self.disable_direct_composition = disable_direct_composition; // [kwikpaste patch 0019]
         self.skip_draws = true;
         Ok(())
     }

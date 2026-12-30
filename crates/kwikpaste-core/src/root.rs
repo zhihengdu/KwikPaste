@@ -292,6 +292,11 @@ impl Core {
         self.hop(async move {
             let delta = SettingsDelta::from_patch(&patch);
             let next = core.0.settings.update(patch)?;
+            if delta.touches("clipboard.capture.showSourceIcons")
+                && next.clipboard.capture.show_source_icons
+            {
+                core.0.apps.forget_missing_icons();
+            }
             if delta.touches("clipboard.history") {
                 clipboard::cleanup::request(&core.0);
             }
@@ -326,6 +331,9 @@ impl Core {
         let core = self.clone();
         self.hop(async move {
             let next = core.0.settings.reset()?;
+            if next.clipboard.capture.show_source_icons {
+                core.0.apps.forget_missing_icons();
+            }
             clipboard::cleanup::request(&core.0);
             core.emit_settings(&next, SettingsDelta::replaced());
             Ok(next)
@@ -413,8 +421,10 @@ impl Core {
         clipboard::validate_image_file_name(file_name)?;
         let core = self.clone();
         let file_name = file_name.to_owned();
-        self.hop(async move { core.0.images.ensure_thumbnail_async(&file_name).await })
-            .await
+        crate::runtime::read_task(&self.0.rt, async move {
+            core.0.images.ensure_thumbnail_async(&file_name).await
+        })
+        .await
     }
 
     // ---- 记录查询 ----
@@ -437,7 +447,7 @@ impl Core {
     /// 快捷信息、可用动作），敏感内容按设置脱敏。与 1.4.0 的 `list_clipboard_items` 输出一致。
     pub async fn list_items(&self, query: ClipboardItemQuery) -> Result<ClipboardItemPage> {
         let core = self.clone();
-        self.hop(async move {
+        crate::runtime::read_task(&self.0.rt, async move {
             let pool = core.0.db.pool().await;
             let clipboard = core.0.settings.snapshot().clipboard;
             let (rows, total) = db::items::query_items_page(&pool, &query).await?;
@@ -475,11 +485,32 @@ impl Core {
         .await
     }
 
-    /// 预览面板的数据：文本（按设置脱敏）与可点选的词、图片原图路径、文件条目。
+    /// 一次读取同一快照中的预览与度量，避免大正文在两个并行查询中各保留一份。
+    pub async fn preview_with_metrics(
+        &self,
+        id: &str,
+    ) -> Result<Option<(ClipboardPreviewPayload, PreviewContentMetrics)>> {
+        let core = self.clone();
+        let id = id.to_owned();
+        crate::runtime::read_task(&self.0.rt, async move {
+            let pool = core.0.db.pool().await;
+            let Some(item) = db::items::find_item_by_id(&pool, &id).await? else {
+                return Ok(None);
+            };
+            let clipboard = core.0.settings.snapshot().clipboard;
+            let metrics = presenter::preview_content_metrics(&item, &clipboard);
+            let payload =
+                presenter::build_preview_payload(&pool, &core.0.images, item, &clipboard).await?;
+            Ok(Some((payload, metrics)))
+        })
+        .await
+    }
+
+    /// 预览面板的数据：文本（按设置脱敏）与可点选的词、图片原图路径。
     pub async fn preview_payload(&self, id: &str) -> Result<Option<ClipboardPreviewPayload>> {
         let core = self.clone();
         let id = id.to_owned();
-        self.hop(async move {
+        crate::runtime::read_task(&self.0.rt, async move {
             let pool = core.0.db.pool().await;
             let Some(item) = db::items::find_item_by_id(&pool, &id).await? else {
                 return Ok(None);
@@ -496,7 +527,7 @@ impl Core {
     pub async fn preview_metrics(&self, id: &str) -> Result<Option<PreviewContentMetrics>> {
         let core = self.clone();
         let id = id.to_owned();
-        self.hop(async move {
+        crate::runtime::read_task(&self.0.rt, async move {
             let pool = core.0.db.pool().await;
             let Some(item) = db::items::find_item_by_id(&pool, &id).await? else {
                 return Ok(None);

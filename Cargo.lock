@@ -4275,7 +4275,7 @@ dependencies = [
 
 [[package]]
 name = "kwikpaste-app"
-version = "2.1.4"
+version = "2.1.5"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -4309,7 +4309,7 @@ dependencies = [
 
 [[package]]
 name = "kwikpaste-core"
-version = "2.1.4"
+version = "2.1.5"
 dependencies = [
  "anyhow",
  "argon2",
@@ -4328,6 +4328,7 @@ dependencies = [
  "libc",
  "log",
  "markup5ever_rcdom",
+ "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "rand 0.8.8",
@@ -4352,7 +4353,7 @@ dependencies = [
 
 [[package]]
 name = "kwikpaste-os"
-version = "2.1.4"
+version = "2.1.5"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -4379,7 +4380,7 @@ dependencies = [
 
 [[package]]
 name = "kwikpaste-setup"
-version = "2.1.4"
+version = "2.1.5"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -4395,7 +4396,7 @@ dependencies = [
 
 [[package]]
 name = "kwikpaste-ui"
-version = "2.1.4"
+version = "2.1.5"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4410,7 +4411,7 @@ dependencies = [
 
 [[package]]
 name = "kwikpaste-updater"
-version = "2.1.4"
+version = "2.1.5"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

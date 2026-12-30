@@ -65,6 +65,7 @@ pub struct ListModel {
     token: u64,
     loading: Vec<Range<usize>>,
     loaded_initial: bool,
+    visible_only: bool,
     /// 视图当前可见的模型下标范围（半开）。
     view: Range<usize>,
 }
@@ -131,15 +132,31 @@ impl ListModel {
         self.items.values().find(|item| &*item.id == id)
     }
 
+    pub fn set_visible_only(&mut self, visible_only: bool) {
+        self.visible_only = visible_only;
+    }
+
+    /// 放弃远离当前可见范围的合并请求，使往回滚动仍可重新请求。
+    pub fn cancel_page(&mut self, request: &FetchRequest) {
+        if request.token == self.token && !request.replace {
+            self.finish(request);
+        }
+    }
+
     /// 记下可见范围（模型下标，半开），缺数据时返回要发的请求（1.x `loadRange`）。
     pub fn load_range(&mut self, visible: Range<usize>) -> Option<FetchRequest> {
         let start = visible.start.min(visible.end);
         let end = visible.end.max(visible.start).max(start + 1);
         self.view = start..end;
 
+        let preload = if self.visible_only {
+            0
+        } else {
+            PRELOAD_ROWS as i64
+        };
         self.fetch(
-            start as i64 - PRELOAD_ROWS as i64,
-            (end - 1) as i64 + PRELOAD_ROWS as i64,
+            start as i64 - preload,
+            (end - 1) as i64 + preload,
             false,
             false,
         )
@@ -361,8 +378,8 @@ impl ListModel {
 
     /// 标准模式保留首页；低资源模式丢弃所有行，并让尚未完成的分页请求失效。
     pub fn release_rows(&mut self, low_resource: bool) {
+        self.bump_token();
         if low_resource {
-            self.bump_token();
             self.items.clear();
         } else {
             self.items.retain(|index, _| *index < PAGE_SIZE);

@@ -993,6 +993,12 @@ fn capture_sections() -> Vec<Section> {
                         "folder",
                         "record",
                     ]),
+                Setting::new("capture.keepRichText", Control::Switch)
+                    .path("clipboard.capture.keepRichText")
+                    .keywords(&["html", "rtf", "plain", "纯文本"]),
+                Setting::new("capture.showSourceIcons", Control::Switch)
+                    .path("clipboard.capture.showSourceIcons")
+                    .keywords(&["icon", "app", "图标"]),
                 Setting::new("capture.order", Control::CaptureOrder)
                     .path("clipboard.capture.order")
                     .keywords(&[

@@ -103,7 +103,7 @@ pub async fn delete_unreferenced_apps(pool: &SqlitePool, ids: &[String]) -> Resu
 pub async fn upsert_app(pool: &SqlitePool, app: &ClipboardApp) -> Result<()> {
     let now = Utc::now();
     let updated = sqlx::query(
-        "UPDATE clipboard_apps SET name = ?, icon_file = ?, updated_at = ? WHERE id = ?",
+        "UPDATE clipboard_apps SET name = ?, icon_file = COALESCE(?, icon_file), updated_at = ? WHERE id = ?",
     )
     .bind(app.name.as_str())
     .bind(app.icon_file.as_deref())
@@ -188,5 +188,18 @@ mod tests {
     async fn find_missing_returns_none() {
         let pool = memory_pool().await;
         assert!(find_app_by_id(&pool, "nope").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn skipped_icon_capture_keeps_a_previously_stored_icon() {
+        let pool = memory_pool().await;
+        let mut app = sample_app("com.example.skipped");
+        upsert_app(&pool, &app).await.unwrap();
+        app.icon_file = None;
+        app.name = "updated without extracting an icon".to_owned();
+        upsert_app(&pool, &app).await.unwrap();
+        let stored = find_app_by_id(&pool, &app.id).await.unwrap().unwrap();
+        assert_eq!(stored.icon_file.as_deref(), Some("com.example.skipped.png"));
+        assert_eq!(stored.name, app.name);
     }
 }

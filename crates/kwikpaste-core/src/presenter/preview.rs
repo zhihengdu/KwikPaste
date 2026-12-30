@@ -5,7 +5,7 @@ use serde::Serialize;
 use sqlx::SqlitePool;
 
 use super::text::{
-    count_preview_text_rows, is_armored_block, preview_sub_kind, preview_text, preview_text_source,
+    count_preview_text_rows, is_armored_block, preview_sub_kind, preview_text_source,
 };
 use super::{parse_preview_html, PreviewDocument};
 use crate::clipboard::{
@@ -190,7 +190,7 @@ fn preview_plain_text_metrics(text: &str, text_view: PreviewTextView) -> Preview
 pub(crate) async fn build_preview_payload(
     _pool: &SqlitePool,
     image_store: &ImageStore,
-    item: ClipboardItem,
+    mut item: ClipboardItem,
     clipboard: &Clipboard,
 ) -> Result<ClipboardPreviewPayload> {
     let redact_sensitive = clipboard.sensitive.redact_secrets;
@@ -207,11 +207,12 @@ pub(crate) async fn build_preview_payload(
 
     match item.kind {
         ClipboardKind::Text => {
-            text = Some(if redact_sensitive && item.is_sensitive {
-                super::text::mask_with_rules(preview_text_source(&item), clipboard.compiled_rules())
-            } else {
-                preview_text(&item, false)
-            });
+            if redact_sensitive && item.is_sensitive {
+                text = Some(super::text::mask_with_rules(
+                    preview_text_source(&item),
+                    clipboard.compiled_rules(),
+                ));
+            }
             let armored = is_armored_block(preview_text_source(&item));
             if !(redact_sensitive && item.is_sensitive) {
                 if item.sub_kind == Some(ClipboardSubKind::Html) && !armored {
@@ -239,6 +240,15 @@ pub(crate) async fn build_preview_payload(
         }
     }
     let preview_sub_kind = preview_sub_kind(&item, redact_sensitive);
+    if item.kind == ClipboardKind::Text && text.is_none() {
+        text = Some(match item.sub_kind {
+            Some(ClipboardSubKind::Html | ClipboardSubKind::Rtf) => item
+                .search_text
+                .take()
+                .unwrap_or_else(|| std::mem::take(&mut item.content)),
+            _ => std::mem::take(&mut item.content),
+        });
+    }
 
     Ok(ClipboardPreviewPayload {
         id: item.id,

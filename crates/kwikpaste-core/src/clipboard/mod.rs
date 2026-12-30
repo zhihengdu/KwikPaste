@@ -25,6 +25,7 @@ pub(crate) mod watcher;
 mod write;
 
 pub use app_store::AppIconStore;
+pub(crate) use apps_registry::capture_source;
 pub use apps_registry::{materialize_source, AppsRegistry};
 #[cfg(test)]
 pub(crate) use backend::html_read_back;

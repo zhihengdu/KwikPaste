@@ -75,6 +75,18 @@ impl Core {
             let known = crate::db::apps::list_all_apps(&core.0.db.pool().await).await?;
             let mut apps = merge_app_versions(merge_clipboard_apps(known, running));
 
+            if !core
+                .0
+                .settings
+                .snapshot()
+                .clipboard
+                .capture
+                .show_source_icons
+            {
+                for app in &mut apps {
+                    app.icon_file = None;
+                }
+            }
             sort_clipboard_apps(&mut apps);
             Ok(apps
                 .into_iter()
@@ -91,7 +103,17 @@ impl Core {
         self.hop(async move {
             let rows = crate::db::apps::list_history_apps(&core.0.db.pool().await).await?;
             let mut apps: Vec<(String, HistoryApp)> = Vec::new();
-            for row in rows {
+            let icons = core
+                .0
+                .settings
+                .snapshot()
+                .clipboard
+                .capture
+                .show_source_icons;
+            for mut row in rows {
+                if !icons {
+                    row.icon_file = None;
+                }
                 let family = crate::app_ids::app_family_key(&row.id);
                 if let Some((_, app)) = apps.iter_mut().find(|(key, _)| *key == family) {
                     app.ids.push(row.id);

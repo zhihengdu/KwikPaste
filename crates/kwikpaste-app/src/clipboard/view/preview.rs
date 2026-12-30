@@ -1461,7 +1461,7 @@ pub mod native {
                 log::warn!("preview window could not be placed: {err}");
                 return;
             }
-            self.panel.show_without_activating();
+            self.panel.order_front_without_key();
         }
 
         pub fn hide(&self) {

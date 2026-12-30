@@ -1,0 +1,121 @@
+--- a/src/directx_renderer.rs
++++ b/src/directx_renderer.rs
+@@ -154,6 +154,15 @@
+             annotation,
+         })
+     }
++}
++
++// [kwikpaste patch 0019] Validate the hardware resource path before committing to an adapter.
++pub(crate) fn validate_hardware(devices: &DirectXDevices) -> Result<()> {
++    let devices = DirectXRendererDevices::new(devices, false)?;
++    let _resources = DirectXResources::new(&devices, 1, 1, HWND::default(), false)?;
++    let _globals = DirectXGlobalElements::new(&devices.device)?;
++    let _pipelines = DirectXRenderPipelines::new(&devices.device)?;
++    Ok(())
+ }
+
+ impl DirectXRenderer {
+@@ -275,7 +284,8 @@
+     }
+
+     fn handle_device_lost_impl(&mut self, directx_devices: &DirectXDevices) -> Result<()> {
+-        let disable_direct_composition = self.disable_direct_composition;
++        // [kwikpaste patch 0019] Recovery can replace hardware with WARP.
++        let disable_direct_composition = self.disable_direct_composition || crate::software_renderer();
+
+         unsafe {
+             #[cfg(debug_assertions)]
+@@ -337,6 +347,7 @@
+         self.globals = globals;
+         self.pipelines = pipelines;
+         self.direct_composition = direct_composition;
++        self.disable_direct_composition = disable_direct_composition; // [kwikpaste patch 0019]
+         self.skip_draws = true;
+         Ok(())
+     }
+--- a/src/directx_devices.rs
++++ b/src/directx_devices.rs
+@@ -208,6 +208,14 @@
+
+ static MODE: std::sync::OnceLock<RendererMode> = std::sync::OnceLock::new();
+ static SOFTWARE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++// [kwikpaste patch 0019] A failed hardware recovery stays on WARP for this process.
++static FALLBACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++pub(crate) fn fallback_after_recovery_failure() {
++    if MODE.get().copied().unwrap_or_default() == RendererMode::Auto {
++        FALLBACK.store(true, std::sync::atomic::Ordering::Release);
++    }
++}
+
+ pub fn configure_renderer(mode: RendererMode) -> Result<()> {
+     MODE.set(mode).map_err(|_| anyhow::anyhow!("renderer already configured"))
+@@ -230,7 +238,9 @@
+     let mode = MODE.get().copied().unwrap_or_default();
+     let simulate = std::env::var_os("KWIKPASTE_SELFTEST").is_some_and(|v| v == "1")
+         && std::env::args_os().any(|v| v == "--selftest-no-hardware");
+-    if mode != RendererMode::Software && !simulate {
++    if mode != RendererMode::Software && !simulate
++        && !FALLBACK.load(std::sync::atomic::Ordering::Acquire) // [kwikpaste patch 0019]
++    {
+         for index in 0.. {
+             let base = match unsafe { dxgi_factory.EnumAdapters(index) } {
+                 Ok(base) => base,
+@@ -245,6 +255,15 @@
+                 .inspect_err(|err| log::warn!("D3D11 adapter {index}: {err:#}"))
+                 && let Some(context) = context
+             {
++                // [kwikpaste patch 0019] Creation alone does not prove swap-chain or shader support.
++                let candidate = DirectXDevices {
++                    adapter: adapter.clone(), dxgi_factory: dxgi_factory.clone(),
++                    device: device.clone(), device_context: context.clone(),
++                };
++                if let Err(err) = crate::directx_renderer::validate_hardware(&candidate) {
++                    log::warn!("D3D11 adapter {index} resources: {err:#}");
++                    continue;
++                }
+                 log::info!("renderer=hardware {}", String::from_utf16_lossy(&desc.Description).trim_end_matches('\0'));
+                 SOFTWARE.store(false, std::sync::atomic::Ordering::Release);
+                 return Ok((adapter, device, context, level));
+--- a/src/platform.rs
++++ b/src/platform.rs
+@@ -410,6 +410,7 @@
+                 let vsync_provider = VSyncProvider::new();
+                 // [kwikpaste patch 0003] (detected at, attempts made) while recovering.
+                 let mut recovery: Option<(std::time::Instant, usize)> = None;
++                let mut recovery_paused = false; // [kwikpaste patch 0019] Bounded retries.
+                 loop {
+                     // [kwikpaste patch 0001] No visible window: park (device-lost is still
+                     // polled once per second) instead of waking at the refresh rate.
+@@ -435,9 +436,11 @@
+                     } else {
+                         crate::vsync::park_vsync_thread(std::time::Duration::from_secs(1));
+                     }
+-                    let lost = check_device_lost(&directx_device.device)
+-                        || invalidate_devices.fetch_and(false, Ordering::Acquire)
+-                        || crate::directx_devices::take_recheck_request();
++                    // [kwikpaste patch 0019] Exhaustion waits for explicit wake/recheck or app restart.
++                    let recheck = crate::directx_devices::take_recheck_request();
++                    if recheck { recovery_paused = false; }
++                    let lost = !recovery_paused && (check_device_lost(&directx_device.device)
++                        || invalidate_devices.fetch_and(false, Ordering::Acquire) || recheck);
+                     if lost && recovery.is_none() {
+                         crate::directx_devices::note_device_lost();
+                         recovery = Some((std::time::Instant::now(), 0));
+@@ -472,11 +475,15 @@
+                                     "device-loss recovery attempt {} failed: {reason}",
+                                     *attempt + 1
+                                 );
++                                // [kwikpaste patch 0019] Auto recovery retries on software after failure.
++                                crate::directx_devices::fallback_after_recovery_failure();
+                                 *attempt += 1;
+                                 if *attempt
+                                     >= crate::directx_devices::RECOVERY_SCHEDULE_MS.len()
+                                 {
+                                     crate::directx_devices::note_recovery_failing();
++                                    recovery_paused = true; // [kwikpaste patch 0019]
++                                    recovery = None;
+                                 }
+                             }
+                         }

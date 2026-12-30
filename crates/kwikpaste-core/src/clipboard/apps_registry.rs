@@ -20,19 +20,31 @@ use crate::error::{AppError, Result};
 use crate::platform::{FrontmostApp, ScannedApp};
 use crate::root::CoreInner;
 
+/// 应用安装路径可能随版本变化，注册表只缓存有限数量；完整来源记录仍留在数据库。
+const CACHE_CAPACITY: usize = 1024;
+
 #[derive(Clone, Default)]
 pub struct AppsRegistry {
     cache: Arc<RwLock<HashMap<String, ClipboardApp>>>,
 }
 
 impl AppsRegistry {
-    /// 把 DB 中已有的应用全部装进缓存，覆盖任何旧缓存内容。
+    /// 加载有限数量的已知来源；开启图标时让缺失图标的应用在本次运行中重试一次。
     pub(crate) async fn load_from_db(&self, core: &CoreInner) -> Result<()> {
         let pool = core.db.pool().await;
         let all = apps::list_all_apps(&pool).await?;
-        let mut cache = self.cache.write().expect("apps registry cache poisoned");
+        let mut cache = self
+            .cache
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         cache.clear();
-        for app in all {
+        let icons = core.settings.snapshot().clipboard.capture.show_source_icons;
+        for app in all
+            .into_iter()
+            .rev()
+            .filter(|app| !icons || app.icon_file.is_some())
+            .take(CACHE_CAPACITY)
+        {
             cache.insert(app.id.clone(), app);
         }
         Ok(())
@@ -42,25 +54,55 @@ impl AppsRegistry {
     pub fn get(&self, id: &str) -> Option<ClipboardApp> {
         self.cache
             .read()
-            .expect("apps registry cache poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(id)
             .cloned()
     }
 
     /// 写入或替换内存缓存中的来源应用记录。
     pub fn insert_into_cache(&self, app: ClipboardApp) {
+        let mut cache = self
+            .cache
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cache.len() >= CACHE_CAPACITY && !cache.contains_key(&app.id) {
+            if let Some(key) = cache.keys().next().cloned() {
+                cache.remove(&key);
+            }
+        }
+        cache.insert(app.id.clone(), app);
+    }
+
+    /// 重新启用图标后允许曾跳过提取的来源重试一次，避免每次复制都重试失败的图标。
+    pub(crate) fn forget_missing_icons(&self) {
         self.cache
             .write()
-            .expect("apps registry cache poisoned")
-            .insert(app.id.clone(), app);
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|_, app| app.icon_file.is_some());
     }
 
     /// 从内存缓存移除来源应用记录。
     pub fn remove_from_cache(&self, id: &str) {
         self.cache
             .write()
-            .expect("apps registry cache poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(id);
+    }
+}
+
+/// 关闭图标时仅复用既有文件名，既不提取图标，也不让空图标覆盖历史记录。
+pub(crate) fn capture_source(core: &CoreInner, src: FrontmostApp, icons: bool) -> ClipboardApp {
+    if icons {
+        return materialize_source(&core.app_icons, Some(&core.apps), src);
+    }
+    let now = Utc::now();
+    ClipboardApp {
+        icon_file: core.apps.get(&src.id).and_then(|app| app.icon_file),
+        id: src.id,
+        name: src.name,
+        platform: src.platform,
+        created_at: now,
+        updated_at: now,
     }
 }
 
@@ -165,10 +207,12 @@ fn materialize_metas(core: &CoreInner, metas: Vec<ScannedApp>) -> Vec<ClipboardA
     let now = Utc::now();
     let mut apps_out = Vec::with_capacity(metas.len());
 
+    let icons = core.settings.snapshot().clipboard.capture.show_source_icons;
     for meta in metas {
         let existing_icon = core.apps.get(&meta.id).and_then(|app| app.icon_file);
         let icon_file = match existing_icon {
             Some(icon_file) => Some(icon_file),
+            None if !icons => None,
             None => meta
                 .path
                 .as_deref()
@@ -190,7 +234,9 @@ fn materialize_metas(core: &CoreInner, metas: Vec<ScannedApp>) -> Vec<ClipboardA
             created_at: now,
             updated_at: now,
         };
-        core.apps.insert_into_cache(app.clone());
+        if icons {
+            core.apps.insert_into_cache(app.clone());
+        }
         apps_out.push(app);
     }
 
@@ -424,5 +470,18 @@ mod tests {
         );
         assert_eq!(fresh.icon_file, None);
         assert!(registry.get("com.example.viewer").is_some());
+    }
+
+    #[test]
+    fn registry_is_bounded_and_retries_missing_icons_only_on_request() {
+        let registry = AppsRegistry::default();
+        for i in 0..CACHE_CAPACITY + 20 {
+            registry.insert_into_cache(app(&i.to_string(), "Editor", None));
+        }
+        assert_eq!(registry.cache.read().unwrap().len(), CACHE_CAPACITY);
+        registry.insert_into_cache(app("with-icon", "Editor", Some("cached.png")));
+        registry.forget_missing_icons();
+        assert_eq!(registry.cache.read().unwrap().len(), 1);
+        assert!(registry.get("with-icon").is_some());
     }
 }

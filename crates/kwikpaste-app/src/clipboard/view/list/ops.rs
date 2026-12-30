@@ -125,6 +125,9 @@ impl ClipboardList {
         let resort = old.content.sort != new.content.sort
             || old.content.hide_favorites_in_all != new.content.hide_favorites_in_all;
         let rules_changed = old.custom_rules != new.custom_rules;
+        if old.capture.show_source_icons && !new.capture.show_source_icons {
+            self.icons.update(cx, |icons, cx| icons.clear(None, cx));
+        }
         let refresh = old.display != new.display || old.sensitive != new.sensitive || rules_changed;
         let preview_changed = old.preview != new.preview || rules_changed;
         // 风格、密度、行数、图片高度变了：行高全变，像换排序一样整体重排。

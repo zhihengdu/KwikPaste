@@ -80,6 +80,7 @@ pub(super) struct Previewing {
     zoom: Option<f64>,
     /// 每次打开、关闭都加一，晚到的结果按它作废。
     request: u64,
+    loading: Option<Task<()>>,
     hover_timer: Option<Task<()>>,
     hide_timer: Option<Task<()>>,
     follow_timer: Option<Task<()>>,
@@ -481,7 +482,7 @@ impl ClipboardList {
         let future = self.source.preview(id.clone());
         let window = self.window;
 
-        cx.spawn(async move |list, cx| {
+        self.previewing.loading = Some(cx.spawn(async move |list, cx| {
             let preview = match future.await {
                 Ok(preview) => preview,
                 Err(err) => {
@@ -512,8 +513,7 @@ impl ClipboardList {
             if let Some((native, client, dpi)) = placed {
                 native.show(client, dpi);
             }
-        })
-        .detach();
+        }));
     }
 
     /// 丢弃列表前销毁它独占的预览窗，连隐藏窗口也一起释放。
@@ -537,6 +537,7 @@ impl ClipboardList {
 
     /// 关掉预览（返回是否有预览开着）。
     pub fn close_preview(&mut self, cx: &mut Context<Self>) -> bool {
+        self.previewing.loading = None;
         self.previewing.hover_timer = None;
         self.previewing.hide_timer = None;
         self.previewing.follow_timer = None;

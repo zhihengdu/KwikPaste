@@ -252,6 +252,8 @@ pub struct ClipboardList {
     icons: Entity<KpImageCache>,
     thumbnails: HashMap<Arc<str>, Thumbnail>,
     thumbnail_epoch: u64,
+    thumbnail_tasks: HashMap<Arc<str>, Task<()>>,
+    page_tasks: Vec<(FetchRequest, Task<()>)>,
     rows: Rows,
     visible: bool,
     pub(super) snapshot: Rc<RefCell<Snapshot>>,
@@ -360,6 +362,8 @@ impl ClipboardList {
             icons,
             thumbnails: HashMap::new(),
             thumbnail_epoch: 0,
+            thumbnail_tasks: HashMap::new(),
+            page_tasks: Vec::new(),
             rows: Rows::default(),
             visible: false,
             snapshot: Rc::default(),
@@ -549,7 +553,7 @@ impl ClipboardList {
                     // 深滚动可淘汰包括置顶行在内的第一页，Enter 必须等它重新加载。
                     self.freshness.changed();
                     self.reload(cx);
-                } else if deferred {
+                } else if deferred || !self.freshness.fresh() {
                     self.reload(cx);
                 }
                 if !self.side {
@@ -592,16 +596,22 @@ impl ClipboardList {
                     self.finish_note(false, window, cx);
                 }
                 // 取消旧一轮的请求，避免下次打开同一张图片时旧结果又写回。
+                let replacing = self.page_tasks.iter().any(|(page, _)| page.replace);
+                self.page_tasks.clear();
+                self.thumbnail_tasks.clear();
                 self.thumbnail_epoch = self.thumbnail_epoch.wrapping_add(1);
                 self.thumbnails
                     .retain(|_, state| !matches!(state, Thumbnail::Pending));
                 self.images
                     .update(cx, |images, cx| images.clear(Some(window), cx));
                 let low_resource = crate::platform::low_resource(cx);
-                self.model.release_rows(low_resource);
+                self.model.release_rows(low_resource || replacing);
+                if replacing {
+                    self.freshness.changed();
+                }
+                self.icons
+                    .update(cx, |icons, cx| icons.clear(Some(window), cx));
                 if low_resource {
-                    self.icons
-                        .update(cx, |icons, cx| icons.clear(Some(window), cx));
                     self.thumbnails.clear();
                 }
                 if crate::selftest::enabled(crate::selftest::PLATFORM) {
@@ -635,12 +645,30 @@ impl ClipboardList {
             ..self.view_query()
         });
 
-        cx.spawn(async move |this, cx| {
+        self.page_tasks
+            .retain(|(page, _)| page.token == request.token);
+        // 最多保留一次替换和两页合并；远端预取需同步解除模型里的 loading 标志。
+        if self
+            .page_tasks
+            .iter()
+            .filter(|(page, _)| !page.replace)
+            .count()
+            >= 2
+            && let Some(index) = self.page_tasks.iter().position(|(page, _)| !page.replace)
+        {
+            let (old, _task) = self.page_tasks.remove(index);
+            self.model.cancel_page(&old);
+        }
+        let page = request.clone();
+        let task = cx.spawn(async move |this, cx| {
             let result = future.await;
-            this.update(cx, |list, cx| list.on_fetched(request, result, cx))
-                .ok();
-        })
-        .detach();
+            this.update(cx, |list, cx| {
+                list.page_tasks.retain(|(page, _)| page != &request);
+                list.on_fetched(request, result, cx);
+            })
+            .ok();
+        });
+        self.page_tasks.push((page, task));
     }
 
     fn on_fetched(
@@ -1559,6 +1587,9 @@ impl ClipboardList {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Visual> {
+        if !self.settings.clipboard.capture.show_source_icons {
+            return None;
+        }
         let app_size = if self.layout.header_row { 14. } else { 16. };
         item.source_app_id
             .as_ref()
@@ -1567,17 +1598,26 @@ impl ClipboardList {
     }
 
     fn request_thumbnail(&mut self, file_name: Arc<str>, cx: &mut Context<Self>) {
+        if self.thumbnail_tasks.len() >= 8 || self.thumbnail_tasks.contains_key(&file_name) {
+            return;
+        }
         self.thumbnails
             .insert(file_name.clone(), Thumbnail::Pending);
+        if self.thumbnails.len() > THUMBNAIL_PATHS_MAX {
+            self.thumbnails
+                .retain(|_, v| matches!(v, Thumbnail::Pending));
+        }
         let epoch = self.thumbnail_epoch;
         let future = self.source.thumbnail(file_name.clone());
 
-        cx.spawn(async move |this, cx| {
+        let key = file_name.clone();
+        let task = cx.spawn(async move |this, cx| {
             let result = future.await;
             this.update(cx, |list, cx| {
                 if list.thumbnail_epoch != epoch || !list.thumbnails.contains_key(&file_name) {
                     return;
                 }
+                list.thumbnail_tasks.remove(&file_name);
                 let thumbnail = match result {
                     Ok(path) => Thumbnail::Ready(Arc::from(path.to_string_lossy().as_ref())),
                     Err(err) => {
@@ -1589,8 +1629,8 @@ impl ClipboardList {
                 cx.notify();
             })
             .ok();
-        })
-        .detach();
+        });
+        self.thumbnail_tasks.insert(key, task);
     }
 
     /// 每帧按相同的主题与排版参数绘制可见行，缺页时用骨架代替。
@@ -1844,7 +1884,11 @@ impl ClipboardList {
 impl Render for ClipboardList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let low = self.settings.general.low_resource || crate::platform::software_renderer();
+        self.model
+            .set_visible_only(crate::platform::software_renderer());
         self.images
+            .update(cx, |cache, _| cache.set_thumbnail_budget(low));
+        self.icons
             .update(cx, |cache, _| cache.set_thumbnail_budget(low));
 
         let render_start = Instant::now();

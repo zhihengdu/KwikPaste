@@ -87,3 +87,85 @@ fn lite_benchmark() {
     }
     block_on(core.shutdown()).unwrap();
 }
+
+/// 真正经过 sqlx 的列表、预览、正文读取；每种语言只保留当前一条合成记录。
+#[test]
+#[ignore = "synthetic large-text regression and timing benchmark"]
+fn profile_large_text() {
+    let fixture = Fixture::new();
+    let core = fixture.start();
+    block_on(core.update_settings(serde_json::json!({
+        "clipboard": {"capture": {"maxTextMb": 0}}
+    })))
+    .unwrap();
+    let pool = block_on(core.0.db.pool());
+    let samples = [
+        ("Vue", "<template><div>{{ 名字 }}</div></template>\n<script setup>const 名字 = '🌲';</script>\n"),
+        ("JavaScript", "function sum(a, b) { return a + b; }\n"),
+        ("TypeScript", "interface Entry { name: string; value: number }\n"),
+        ("HTML", "<article><h1>合成文档</h1><p>Hello 🌲</p></article>\n"),
+        ("CSS", ".panel { display: grid; padding: 1rem; }\n"),
+        ("SQL", "SELECT name, value FROM entries WHERE value > 1;\n"),
+        ("Java", "public class Example { public String name = \"演示\"; }\n"),
+        ("JSON", "{\"name\":\"合成\",\"values\":[true,false,null]}\n"),
+        ("XML", "<entry><name>合成</name><value>example</value></entry>\n"),
+        ("Log", "INFO synthetic operation completed successfully\n"),
+        ("Chinese", "中文合成文本，保留缩进、换行与 Unicode。🌲\n"),
+        ("SingleLine", "const example = 'synthetic text'; "),
+    ];
+    println!("language,bytes,list_ms,old_preview_ms,new_preview_ms");
+    for (language, sample) in samples {
+        for bytes in [
+            1024_usize,
+            10 * 1024,
+            100 * 1024,
+            1024 * 1024,
+            5 * 1024 * 1024,
+            10 * 1024 * 1024,
+        ] {
+            let mut text = sample.repeat(bytes.div_ceil(sample.len()));
+            let mut end = bytes;
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            text.truncate(end);
+            let payload = ClipboardPayload::Text(TextPayload {
+                text,
+                html: None,
+                rtf: None,
+            });
+            let item = core.build_item(&payload).unwrap().unwrap();
+            block_on(core.store_item(item.clone(), None)).unwrap();
+            let start = Instant::now();
+            let page = block_on(core.list_items(ClipboardItemQuery::default())).unwrap();
+            let list_ms = start.elapsed().as_secs_f64() * 1000.;
+            assert!(page.list[0].item.content.is_empty());
+            let start = Instant::now();
+            let (old, _) = block_on(async {
+                tokio::try_join!(
+                    core.preview_payload(&item.id),
+                    core.preview_metrics(&item.id)
+                )
+            })
+            .unwrap();
+            let old_ms = start.elapsed().as_secs_f64() * 1000.;
+            let start = Instant::now();
+            let (new, _) = block_on(core.preview_with_metrics(&item.id))
+                .unwrap()
+                .unwrap();
+            let new_ms = start.elapsed().as_secs_f64() * 1000.;
+            assert_eq!(old.unwrap().text, new.text);
+            assert_eq!(
+                block_on(core.find_item(&item.id)).unwrap().unwrap().content,
+                item.content
+            );
+            println!("{language},{end},{list_ms:.3},{old_ms:.3},{new_ms:.3}");
+            fixture
+                .runtime
+                .handle()
+                .block_on(sqlx::query("DELETE FROM clipboard_items").execute(&pool))
+                .unwrap();
+        }
+    }
+    block_on(core.shutdown()).unwrap();
+}

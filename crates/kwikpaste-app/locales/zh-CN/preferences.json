@@ -98,17 +98,71 @@
     "action": "动作",
     "actions": {
       "ignore": "排除",
+      "include": "收录",
       "sensitive": "敏感内容",
-      "snippet": "快捷信息",
-      "include": "收录"
+      "snippet": "快捷信息"
     },
     "add": "添加规则",
-    "delete": "删除",
-    "edit": "编辑规则",
+    "builtin": "内置",
+    "builtins": {
+      "base64": "Base64 候选",
+      "camel": "驼峰命名",
+      "code": "通用代码",
+      "command": "命令行指令",
+      "commit": "Git 提交哈希",
+      "dateTime": "日期与时间",
+      "digits": "纯数字",
+      "domain": "域名",
+      "email": "邮箱",
+      "ip": "IP 地址",
+      "json": "JSON",
+      "kebab": "短横线命名",
+      "letters": "纯英文字母",
+      "log": "多行日志",
+      "macPath": "macOS 路径",
+      "markdown": "Markdown",
+      "mixed": "字母数字混合编号",
+      "snake": "下划线命名",
+      "sql": "SQL",
+      "stack": "错误堆栈",
+      "text": "普通文本（兜底）",
+      "url": "URL",
+      "userId": "用户标识 / 业务 ID",
+      "uuid": "UUID",
+      "windowsPath": "Windows 路径"
+    },
     "cleanup": "历史清理设置",
+    "commands": "命令名（空格分隔，可追加）",
+    "custom": "自定义",
+    "dash": "必须有短横线",
+    "default": "默认策略",
+    "delete": "删除",
+    "description": "说明",
+    "digit": "必须有数字",
+    "edit": "编辑规则",
+    "enabled": "启用",
     "fromTemplate": "从模板添加",
+    "hit": "本条命中",
+    "letter": "必须有字母",
+    "max": "最大长度",
+    "min": "最小长度",
+    "miss": "本条未命中",
+    "mode": "匹配模式",
+    "modes": {
+      "contains": "包含",
+      "detect": "内置识别",
+      "exact": "完整匹配",
+      "legacy": "旧版正则",
+      "prefix": "前缀",
+      "regex": "正则表达式",
+      "suffix": "后缀"
+    },
     "name": "名称",
+    "order": "数字越小越优先，首条命中决定收录或排除。普通文本始终兜底；敏感保护和快捷信息独立生效。",
     "pattern": "匹配表达式",
+    "priority": "优先级",
+    "reset": "恢复默认",
+    "run": "测试",
     "templates": {
       "identity": "身份证号",
       "ipv4": "IPv4 地址",
@@ -118,62 +172,8 @@
       "tracking": "快递单号"
     },
     "test": "测试文本",
-    "builtins": {
-      "uuid": "UUID",
-      "json": "JSON",
-      "sql": "SQL",
-      "command": "命令行指令",
-      "stack": "错误堆栈",
-      "log": "多行日志",
-      "markdown": "Markdown",
-      "code": "通用代码",
-      "url": "URL",
-      "email": "邮箱",
-      "ip": "IP 地址",
-      "domain": "域名",
-      "windowsPath": "Windows 路径",
-      "macPath": "macOS 路径",
-      "dateTime": "日期与时间",
-      "commit": "Git 提交哈希",
-      "base64": "Base64 候选",
-      "userId": "用户标识 / 业务 ID",
-      "digits": "纯数字",
-      "letters": "纯英文字母",
-      "mixed": "字母数字混合编号",
-      "snake": "下划线命名",
-      "camel": "驼峰命名",
-      "kebab": "短横线命名",
-      "text": "普通文本（兜底）"
-    },
-    "modes": {
-      "detect": "内置识别",
-      "exact": "完整匹配",
-      "contains": "包含",
-      "prefix": "前缀",
-      "suffix": "后缀",
-      "regex": "正则表达式",
-      "legacy": "旧版正则"
-    },
-    "mode": "匹配模式",
-    "priority": "优先级",
-    "enabled": "启用",
-    "min": "最小长度",
-    "max": "最大长度",
-    "commands": "命令名（空格分隔，可追加）",
-    "description": "说明",
-    "digit": "必须有数字",
-    "letter": "必须有字母",
-    "dash": "必须有短横线",
-    "reset": "恢复默认",
-    "builtin": "内置",
-    "custom": "自定义",
-    "run": "测试",
     "valid": "表达式有效",
-    "hit": "本条命中",
-    "miss": "本条未命中",
-    "winner": "决策规则",
-    "default": "默认策略",
-    "order": "数字越小越优先，首条命中决定收录或排除。普通文本始终兜底；敏感保护和快捷信息独立生效。"
+    "winner": "决策规则"
   },
   "feedback": {
     "attachments": "附带内容",
@@ -511,6 +511,9 @@
       "capture": {
         "title": "收录"
       },
+      "captureRules": {
+        "title": "文本匹配规则"
+      },
       "cards": {
         "title": "卡片内容"
       },
@@ -540,9 +543,6 @@
       },
       "localData": {
         "title": "数据管理"
-      },
-      "captureRules": {
-        "title": "文本匹配规则"
       },
       "organizeRules": {
         "title": "自动整理规则"
@@ -757,6 +757,10 @@
         }
       },
       "capture": {
+        "keepRichText": {
+          "description": "关闭后只读取纯文本，不解析 HTML 或 RTF；请勾选文本类型。",
+          "title": "保留富文本格式"
+        },
         "kinds": {
           "description": "未勾选的类型复制后不会进入历史。",
           "title": "记录的内容类型"
@@ -781,22 +785,13 @@
         "screenshotApps": {
           "description": "从这些应用复制的图片，来源记成复制时鼠标下的程序。忽略应用和自动分组仍按截图工具判断。",
           "title": "截图工具"
+        },
+        "showSourceIcons": {
+          "description": "关闭后不再提取图标，仍保留应用名称和筛选。",
+          "title": "显示来源应用图标"
         }
       },
       "control": {
-        "lowResource": {
-          "title": "低资源模式",
-          "description": "减少动画，关闭毛玻璃，收起后释放列表与图标缓存。"
-        },
-        "renderer": {
-          "title": "渲染方式",
-          "description": "重启后生效。自动模式优先硬件，无法初始化时使用 WARP。",
-          "options": {
-            "auto": "自动",
-            "hardware": "硬件",
-            "software": "软件（WARP）"
-          }
-        },
         "autoStart": {
           "macos": {
             "title": "登录时启动"
@@ -815,9 +810,22 @@
             "title": "任务栏图标"
           }
         },
+        "lowResource": {
+          "description": "减少动画，关闭毛玻璃，收起后释放列表与图标缓存。",
+          "title": "低资源模式"
+        },
         "offlineMode": {
           "description": "开启后不联网获取公告或提交反馈。",
           "title": "离线模式"
+        },
+        "renderer": {
+          "description": "重启后生效。自动模式优先硬件，无法初始化时使用 WARP。",
+          "options": {
+            "auto": "自动",
+            "hardware": "硬件",
+            "software": "软件（WARP）"
+          },
+          "title": "渲染方式"
         },
         "reopenOnboarding": {
           "controlLabel": "打开",

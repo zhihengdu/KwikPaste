@@ -11,11 +11,47 @@ use std::path::Path;
 use image::error::{LimitError, LimitErrorKind};
 use image::{DynamicImage, ImageDecoder, ImageError, ImageReader, ImageResult, Limits};
 
+#[cfg(target_os = "macos")]
+pub mod image_io;
+
+/// 图片缩放方式。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ResizeMode {
+    /// 缩放到目标宽高，供剪贴板缩略图使用。
+    Exact,
+    /// 等比缩放到目标方框内，供图标使用。
+    Contain,
+}
+
+impl ResizeMode {
+    /// 按变换后的源图比例算出最终物理尺寸，不依赖系统缩略图的舍入规则。
+    pub fn dimensions(
+        self,
+        width: u32,
+        height: u32,
+        source_width: u32,
+        source_height: u32,
+    ) -> (u32, u32) {
+        match self {
+            ResizeMode::Exact => (width, height),
+            ResizeMode::Contain => {
+                // 与 image::resize 一样四舍五入，并允许把小图放大。
+                let ratio = (f64::from(width) / f64::from(source_width))
+                    .min(f64::from(height) / f64::from(source_height));
+                (
+                    (f64::from(source_width) * ratio).round().max(1.) as u32,
+                    (f64::from(source_height) * ratio).round().max(1.) as u32,
+                )
+            }
+        }
+    }
+}
+
 /// 宽、高各自的上限（像素）。GPU 纹理一般也只到 16384，再大的图显示不了。
 pub const MAX_DIMENSION: u32 = 16_384;
 
-/// 一次解码的像素缓冲上限。8K 截图（7680×4320 RGBA）约 127 MiB；缩略图并发最多 4 路，
-/// 每路还有一份转换后的副本，峰值约 2 GiB。
+/// 一次解码的像素缓冲上限。8K 截图（7680×4320 RGBA）约 127 MiB；
+/// 系统缩略图路径同样验证源尺寸，不能借助兼容回退绕过上限。
 pub const MAX_ALLOC: u64 = 256 * 1024 * 1024;
 
 /// 解码上限：宽高与像素缓冲。
@@ -77,7 +113,7 @@ mod tests {
     }
 
     /// 1×1 的真 PNG，把 IHDR 里的宽高改成任意值（CRC 跟着改）：图片头声称很大，像素数据只有一个点。
-    fn png_header(width: u32, height: u32) -> Vec<u8> {
+    pub(super) fn png_header(width: u32, height: u32) -> Vec<u8> {
         let mut png = png(1, 1);
         png[16..20].copy_from_slice(&width.to_be_bytes());
         png[20..24].copy_from_slice(&height.to_be_bytes());

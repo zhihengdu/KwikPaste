@@ -133,6 +133,7 @@ pub(crate) fn preview_sub_kind(
 }
 
 /// 返回预览窗口展示用文本；HTML / RTF 使用 OS 提供的纯文本表示，避免渲染富文本源。
+#[cfg(test)]
 pub(crate) fn preview_text(item: &ClipboardItem, redact_sensitive: bool) -> String {
     let source = preview_text_source(item);
 

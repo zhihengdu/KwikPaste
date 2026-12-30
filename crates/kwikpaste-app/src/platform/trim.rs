@@ -11,7 +11,9 @@ use gpui::{App, AsyncApp};
 use super::panel::{Panel, PanelEvent};
 
 /// 最后一个窗口消失后再等这么久：连续呼出（看一眼、关掉、马上再开）不受影响。
-const IDLE_DELAY: Duration = Duration::from_secs(30);
+const IDLE_DELAY: Duration = Duration::from_secs(60);
+/// 深度闲置只再归还空闲堆页，保留原生句柄、粘贴目标和图形设备。
+const DEEP_IDLE_DELAY: Duration = Duration::from_secs(300);
 
 /// 持有唯一延时任务，重新唤起或改期时直接取消旧计时器。
 #[derive(Default)]
@@ -34,7 +36,7 @@ pub fn serve(cx: &mut App) {
 fn schedule(cx: &mut App) {
     let task = cx.spawn(async move |cx: &mut AsyncApp| {
         cx.background_executor().timer(IDLE_DELAY).await;
-        if super::panel::is_shown() || super::updater::any_app_window_visible() {
+        if any_visible() {
             return;
         }
         #[cfg(target_os = "windows")]
@@ -46,6 +48,21 @@ fn schedule(cx: &mut App) {
             "returned {} KiB of free heap to the system",
             kwikpaste_os::mac::release_free_heap() / 1024
         );
+        cx.background_executor()
+            .timer(DEEP_IDLE_DELAY - IDLE_DELAY)
+            .await;
+        if any_visible() {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        log::debug!(
+            "deep idle returned {} KiB of free heap to the system",
+            kwikpaste_os::mac::release_free_heap() / 1024
+        );
     });
     cx.default_global::<IdleTrim>().0 = Some(task);
+}
+
+fn any_visible() -> bool {
+    super::panel::is_shown() || super::updater::any_app_window_visible()
 }

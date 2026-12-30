@@ -231,6 +231,8 @@ fn customized_settings_round_trip_exactly() {
     expected["clipboard"]["capture"]["mergeLinesAppIds"] = Value::Array(Vec::new());
     expected["clipboard"]["capture"]["screenshotAppIds"] = Value::Array(Vec::new());
     expected["clipboard"]["capture"]["skipMarked"] = Value::Bool(true);
+    expected["clipboard"]["capture"]["keepRichText"] = Value::Bool(true);
+    expected["clipboard"]["capture"]["showSourceIcons"] = Value::Bool(true);
     expected["clipboard"]["preview"]["gap"] = Value::from(28);
     expected["clipboard"]["window"]["groupBar"] =
         serde_json::json!(["favorite", "text", "image", "link"]);

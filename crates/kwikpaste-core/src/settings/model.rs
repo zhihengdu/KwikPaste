@@ -435,6 +435,9 @@ pub struct Capture {
     pub html: bool,
     pub rtf: bool,
     pub image: bool,
+    /// 总开关不覆盖 HTML/RTF 的独立偏好和顺序。
+    pub keep_rich_text: bool,
+    pub show_source_icons: bool,
     /// 文本最大收录大小，单位 MB。`0` = 不限制。
     pub max_text_mb: u32,
     /// 图片最大收录大小，单位 MB。`0` = 不限制。
@@ -456,6 +459,8 @@ impl Default for Capture {
             html: true,
             rtf: true,
             image: true,
+            keep_rich_text: true,
+            show_source_icons: true,
             max_text_mb: 4,
             max_image_mb: 100,
             order: CaptureKind::default_order(),
@@ -498,8 +503,8 @@ impl Capture {
     pub fn is_enabled(&self, kind: CaptureKind) -> bool {
         match kind {
             CaptureKind::Text => self.text,
-            CaptureKind::Html => self.html,
-            CaptureKind::Rtf => self.rtf,
+            CaptureKind::Html => self.keep_rich_text && self.html,
+            CaptureKind::Rtf => self.keep_rich_text && self.rtf,
             CaptureKind::Image => self.image,
             CaptureKind::Files => false,
         }

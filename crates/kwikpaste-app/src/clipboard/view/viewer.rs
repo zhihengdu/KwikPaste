@@ -302,9 +302,10 @@ impl ImageViewer {
         self.generation += 1;
         let generation = self.generation;
         let (path, turns) = (original.path.clone(), self.turns);
-        let task = cx
-            .background_executor()
-            .spawn(async move { decode_rotated(&path, needed.0, needed.1, turns) });
+        let task = cx.background_executor().spawn(async move {
+            let _permit = super::image_cache::DECODER.lock().await;
+            decode_rotated(&path, needed.0, needed.1, turns)
+        });
         self.decoding = Some(cx.spawn_in(window, async move |viewer, cx| {
             let result = task.await;
             viewer

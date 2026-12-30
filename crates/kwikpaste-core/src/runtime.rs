@@ -51,3 +51,78 @@ where
         .await
         .map_err(|err| AppError::Other(anyhow!("core task did not finish: {err}")))?
 }
+
+/// 只用于可重建的读任务；写操作继续走 `hop`，不受窗口生命周期影响。
+pub(crate) struct CancelOnDrop(pub(crate) tokio::task::AbortHandle);
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// 外层取消时放弃排队的工作和后续行加工；不对共用的 SQLite 连接发 interrupt。
+pub(crate) async fn read_task<T, F>(rt: &Handle, fut: F) -> Result<T>
+where
+    F: Future<Output = Result<T>> + Send + 'static,
+    T: Send + 'static,
+{
+    let task = rt.spawn(fut);
+    let _guard = CancelOnDrop(task.abort_handle());
+    task.await
+        .map_err(|err| AppError::Other(anyhow!("core read did not finish: {err}")))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{sync::mpsc, task::Context, time::Duration};
+
+    struct Dropped(mpsc::Sender<()>);
+    impl Drop for Dropped {
+        fn drop(&mut self) {
+            let _ = self.0.send(());
+        }
+    }
+
+    #[test]
+    fn cancelled_read_drops_its_runtime_work() {
+        let runtime = CoreRuntime::new().unwrap();
+        let handle = runtime.handle();
+        let (started_tx, started) = mpsc::channel();
+        let (dropped_tx, dropped) = mpsc::channel();
+        let mut read = Box::pin(read_task(&handle, async move {
+            let _guard = Dropped(dropped_tx);
+            started_tx.send(()).unwrap();
+            std::future::pending::<()>().await;
+            Ok(())
+        }));
+        assert!(read
+            .as_mut()
+            .poll(&mut Context::from_waker(std::task::Waker::noop()))
+            .is_pending());
+        started.recv_timeout(Duration::from_secs(5)).unwrap();
+        drop(read);
+        dropped.recv_timeout(Duration::from_secs(5)).unwrap();
+    }
+
+    #[test]
+    fn cancelled_caller_does_not_abort_a_write() {
+        let runtime = CoreRuntime::new().unwrap();
+        let handle = runtime.handle();
+        let gate = std::sync::Arc::new(tokio::sync::Notify::new());
+        let resume = gate.clone();
+        let (finished_tx, finished) = mpsc::channel();
+        let mut write = Box::pin(hop(&handle, async move {
+            gate.notified().await;
+            finished_tx.send(()).unwrap();
+            Ok(())
+        }));
+        assert!(write
+            .as_mut()
+            .poll(&mut Context::from_waker(std::task::Waker::noop()))
+            .is_pending());
+        drop(write);
+        resume.notify_one();
+        finished.recv_timeout(Duration::from_secs(5)).unwrap();
+    }
+}
