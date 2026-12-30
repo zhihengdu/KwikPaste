@@ -63,6 +63,8 @@ fn main() -> anyhow::Result<()> {
     else {
         return Ok(());
     };
+    #[cfg(target_os = "windows")]
+    platform::configure_renderer(&launch)?;
     let platform =
         platform::create().inspect_err(|err| log::error!("platform init failed: {err:#}"))?;
     health::start_watchdog();

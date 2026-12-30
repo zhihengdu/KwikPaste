@@ -66,7 +66,6 @@ pub fn category_key(kind: Category) -> &'static str {
     match kind {
         Category::Text => "clipboard:empty.categories.text",
         Category::Image => "clipboard:empty.categories.image",
-        Category::Files => "clipboard:empty.categories.files",
         Category::Link => "clipboard:empty.categories.link",
     }
 }

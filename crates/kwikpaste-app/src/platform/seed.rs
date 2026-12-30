@@ -1,12 +1,12 @@
 //! 自测：往平台自测进程自己的 core（开发数据目录 `…selftest-platform\dev`）灌合成记录，内存验收（H1）用。
 //!
 //! `--selftest-seed=<n>`：按 core 的采集流程（`build_item` → `store_item`）存 n 条记录，最旧的先存：
-//! 每 9 条里 1 条图片（1280×720、1920×1080、2560×1440 轮换，其中 6 张是 3840×2160 的 4K），每 50 条里
-//! 1 条文件，其余是文本（纯文本、长文本、HTML、RTF、链接、中文）。图片各不相同（渐变加噪点块加序号
+//! 每 9 条里 1 条图片（1280×720、1920×1080、2560×1440 轮换，其中 6 张是 3840×2160 的 4K），
+//! 其余是文本（纯文本、长文本、HTML、RTF、链接、中文）。图片各不相同（渐变加噪点块加序号
 //! 条纹），PNG 体积接近真实截图。
 
 use std::io::Cursor;
-use std::path::PathBuf;
+
 use std::time::Instant;
 
 use anyhow::Context as _;
@@ -31,7 +31,6 @@ const FOUR_K_COUNT: usize = 6;
 /// 灌 `count` 条记录。生成图片和写盘都在调用方给的后台执行器上做。
 pub async fn seed(core: Core, count: usize) -> anyhow::Result<Seeded> {
     let started = Instant::now();
-    let files = seed_files()?;
     let mut seeded = Seeded {
         records: 0,
         images: 0,
@@ -40,8 +39,33 @@ pub async fn seed(core: Core, count: usize) -> anyhow::Result<Seeded> {
         elapsed_ms: 0,
     };
 
+    let text_only = std::env::var_os("KWIKPASTE_PROBE_TEXT_ONLY").is_some_and(|value| value == "1");
+    let large = std::env::var_os("KWIKPASTE_PROBE_LARGE").is_some_and(|value| value == "1");
     for index in (0..count).rev() {
-        let payload = if index % 9 == 4 {
+        let payload = if large {
+            let text = if index % 2 == 0 {
+                format!(
+                    r#"{{"index":{index},"values":[{}0]}}"#,
+                    "1234567,".repeat(32768)
+                )
+            } else {
+                format!(
+                    "fn example_{index}() {{\n{}}}",
+                    "    let value = 123456;\n".repeat(10000)
+                )
+            };
+            ClipboardPayload::Text(TextPayload {
+                text,
+                html: None,
+                rtf: None,
+            })
+        } else if text_only {
+            ClipboardPayload::Text(TextPayload {
+                text: format!("KwikPaste synthetic clipboard item {index}"),
+                html: None,
+                rtf: None,
+            })
+        } else if index % 9 == 4 {
             let image_index = index / 9;
             let (width, height) = if image_index < FOUR_K_COUNT {
                 seeded.four_k += 1;
@@ -57,9 +81,6 @@ pub async fn seed(core: Core, count: usize) -> anyhow::Result<Seeded> {
                 width,
                 height,
             })
-        } else if index % 50 == 7 {
-            let take = 1 + index % files.len();
-            ClipboardPayload::Files(files.iter().take(take).cloned().collect())
         } else {
             ClipboardPayload::Text(text(index))
         };
@@ -144,28 +165,6 @@ fn png(width: u32, height: u32, seed: u32) -> anyhow::Result<Vec<u8>> {
     .context("seed image encode")?;
 
     Ok(bytes)
-}
-
-/// 文件记录指向的几个真实文件（放在临时目录里）。
-fn seed_files() -> anyhow::Result<Vec<String>> {
-    let dir: PathBuf = std::env::temp_dir().join("kwikpaste-seed-files");
-    std::fs::create_dir_all(&dir)?;
-    let mut paths = Vec::new();
-    for name in [
-        "notes.txt",
-        "report.pdf",
-        "draft.docx",
-        "sheet.xlsx",
-        "archive.zip",
-    ] {
-        let path = dir.join(name);
-        if !path.exists() {
-            std::fs::write(&path, name)?;
-        }
-        paths.push(path.to_string_lossy().into_owned());
-    }
-
-    Ok(paths)
 }
 
 fn mix(mut x: u64) -> u64 {

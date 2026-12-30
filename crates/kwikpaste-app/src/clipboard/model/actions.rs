@@ -16,7 +16,7 @@ pub fn is_available(action: QuickAction, item: &ListItem) -> bool {
         QuickAction::CopyPlain => item.kind != ItemKind::Image && has(ItemAction::Copy),
         QuickAction::OpenLink => has(ItemAction::OpenLink),
         QuickAction::Paste => has(ItemAction::Paste),
-        QuickAction::PastePath => has(ItemAction::PasteAsPath),
+        QuickAction::PastePath => false,
         QuickAction::PastePlain => has(ItemAction::PasteAsPlainText),
         QuickAction::Reveal => has(ItemAction::RevealInFinder) || has(ItemAction::RevealInExplorer),
         QuickAction::SendEmail => has(ItemAction::SendEmail),
@@ -166,7 +166,7 @@ mod tests {
         let link = item(ItemKind::Text, &[ItemAction::Copy, ItemAction::OpenLink]);
         assert_eq!(open_target(&link), Some(OpenTarget::Link));
 
-        let file = item(ItemKind::Files, &[ItemAction::RevealInExplorer]);
+        let file = item(ItemKind::Text, &[ItemAction::RevealInExplorer]);
         assert_eq!(open_target(&file), Some(OpenTarget::Reveal));
 
         assert_eq!(open_target(&item(ItemKind::Text, &[])), None);

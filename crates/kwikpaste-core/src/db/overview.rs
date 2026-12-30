@@ -35,7 +35,7 @@ pub enum ContentCategory {
 }
 
 impl ContentCategory {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 8] = [
         Self::Text,
         Self::Html,
         Self::Rtf,
@@ -44,7 +44,6 @@ impl ContentCategory {
         Self::Color,
         Self::Path,
         Self::Image,
-        Self::Files,
     ];
 
     fn from_kind(kind: ClipboardKind, sub_kind: Option<ClipboardSubKind>) -> Self {
@@ -208,7 +207,7 @@ pub async fn load_history_overview<Tz: TimeZone>(
 /// 清理指定范围内的普通记录，返回删除行数与被删图片文件名。
 pub async fn clear_scope(pool: &SqlitePool, scope: &ClearScope) -> Result<CleanupOutcome> {
     let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(
-        "DELETE FROM clipboard_items WHERE is_favorite = 0 AND is_pinned = 0 AND ",
+        "DELETE FROM clipboard_items WHERE kind != 'files' AND is_favorite = 0 AND is_pinned = 0 AND ",
     );
     match scope {
         ClearScope::Category { category } => {
@@ -261,7 +260,7 @@ async fn load_totals(pool: &SqlitePool) -> Result<(ItemTotals, Option<DateTime<U
              COALESCE(SUM(CASE WHEN group_id IS NOT NULL THEN 1 ELSE 0 END), 0), \
              COALESCE(SUM(MAX(use_count - 1, 0)), 0), \
              MIN(created_at) \
-         FROM clipboard_items",
+         FROM clipboard_items WHERE kind != 'files'",
     )
     .fetch_one(pool)
     .await
@@ -290,7 +289,7 @@ async fn load_categories(pool: &SqlitePool) -> Result<Vec<CategoryStat>> {
         "SELECT kind, sub_kind, COUNT(*), \
              COALESCE(SUM(COALESCE(size, length(CAST(content AS BLOB)))), 0), \
              COALESCE(SUM(CASE WHEN is_favorite = 0 AND is_pinned = 0 THEN 1 ELSE 0 END), 0) \
-         FROM clipboard_items \
+         FROM clipboard_items WHERE kind != 'files' \
          GROUP BY kind, sub_kind",
     )
     .fetch_all(pool)
@@ -348,7 +347,7 @@ async fn load_source_apps(pool: &SqlitePool) -> Result<(Vec<SourceAppStat>, Othe
                  MAX(clipboard_items.created_at) \
              FROM clipboard_items \
              LEFT JOIN clipboard_apps ON clipboard_apps.id = clipboard_items.source_app_id \
-             GROUP BY clipboard_items.source_app_id",
+             WHERE clipboard_items.kind != 'files' GROUP BY clipboard_items.source_app_id",
     )
     .fetch_all(pool)
     .await
@@ -413,7 +412,7 @@ async fn load_groups(pool: &SqlitePool) -> Result<Vec<GroupStat>> {
         "SELECT clipboard_groups.id, clipboard_groups.name, clipboard_groups.icon, \
              clipboard_groups.is_hidden, COUNT(clipboard_items.id) \
          FROM clipboard_groups \
-         LEFT JOIN clipboard_items ON clipboard_items.group_id = clipboard_groups.id \
+         LEFT JOIN clipboard_items ON clipboard_items.group_id = clipboard_groups.id AND clipboard_items.kind != 'files' \
          GROUP BY clipboard_groups.id \
          ORDER BY clipboard_groups.sort_order ASC, clipboard_groups.created_at ASC",
     )
@@ -442,12 +441,13 @@ async fn load_daily<Tz: TimeZone>(
     let first_day = today - Days::new(u64::from(days.saturating_sub(1)));
     // 任意时区的本地零点都晚于前一天的 UTC 零点，多取的几小时在分桶时丢掉，省去处理夏令时的本地零点。
     let since = Utc.from_utc_datetime(&(first_day - Days::new(1)).and_time(NaiveTime::MIN));
-    let created: Vec<DateTime<Utc>> =
-        sqlx::query_scalar("SELECT created_at FROM clipboard_items WHERE created_at >= ?")
-            .bind(since)
-            .fetch_all(pool)
-            .await
-            .context("failed to list recent clipboard item timestamps")?;
+    let created: Vec<DateTime<Utc>> = sqlx::query_scalar(
+        "SELECT created_at FROM clipboard_items WHERE kind != 'files' AND created_at >= ?",
+    )
+    .bind(since)
+    .fetch_all(pool)
+    .await
+    .context("failed to list recent clipboard item timestamps")?;
 
     Ok(bucket_daily(&created, first_day, days, tz))
 }
@@ -600,7 +600,7 @@ mod tests {
             .with_timezone(&Utc);
         let overview = load_history_overview(&pool, now, &Utc).await.unwrap();
 
-        assert_eq!(overview.totals.total, 4);
+        assert_eq!(overview.totals.total, 3);
         assert_eq!(overview.totals.favorites, 1);
         assert_eq!(overview.totals.reuses, 3);
         assert_eq!(overview.oldest_date, Some(date("2026-09-01")));
@@ -611,8 +611,6 @@ mod tests {
 
         let image = category(&overview, ContentCategory::Image);
         assert_eq!((image.count, image.bytes, image.removable), (1, 2048, 0));
-        // 文件记录没有 size，按路径串 "f.png" 的字节数计。
-        assert_eq!(category(&overview, ContentCategory::Files).bytes, 5);
     }
 
     #[tokio::test]

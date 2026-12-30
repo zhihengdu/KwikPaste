@@ -5,7 +5,7 @@ use kwikpaste_core::settings::{CustomListLayout, ListDensity, Settings};
 use serde_json::{Map, Value, json};
 
 /// 采集类型：勾选框的显示顺序，与 `clipboard.capture` 的五个开关同名。
-pub const CAPTURE_KINDS: [&str; 5] = ["text", "html", "rtf", "image", "files"];
+pub const CAPTURE_KINDS: [&str; 4] = ["text", "html", "rtf", "image"];
 
 /// 设置的 JSON 形状（camelCase，与 `settings.json` 相同）。
 pub fn to_json(settings: &Settings) -> Value {
@@ -148,11 +148,11 @@ mod tests {
     }
 
     #[test]
-    fn capture_kinds_expand_into_five_switches() {
+    fn capture_kinds_expand_into_four_switches() {
         assert_eq!(
             capture_kinds_patch(&["text", "image"]),
             json!({"clipboard": {"capture": {
-                "text": true, "html": false, "rtf": false, "image": true, "files": false
+                "text": true, "html": false, "rtf": false, "image": true
             }}})
         );
     }

@@ -140,7 +140,7 @@ async fn snapshot(pool: &SqlitePool, options: &ExportOptions, lang: Language) ->
         "SELECT i.id, i.group_id, g.name AS group_name, COALESCE(g.sort_order, -1) AS group_order, i.kind, i.sub_kind, \
          i.content, i.note, i.created_at, i.is_favorite, i.is_sensitive \
          FROM clipboard_items i LEFT JOIN clipboard_groups g ON g.id = i.group_id \
-         WHERE (? = 0 OR i.is_favorite = 1) \
+         WHERE i.kind != 'files' AND (? = 0 OR i.is_favorite = 1) \
          ORDER BY g.sort_order, i.group_id, i.created_at, i.id",
     )
     .bind(options.favorites_only)

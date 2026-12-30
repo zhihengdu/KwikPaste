@@ -67,7 +67,7 @@ use crate::{
             actions::{DeletePolicy, QuickAction, visible_actions},
             controller::{ListController, ListUpdate, Nav, NavOutcome, UpdateAction},
             freshness::{Activation, Freshness},
-            item::{FilesPreview, ItemKind, ListItem},
+            item::ListItem,
             layout::LayoutSpec,
             list_model::{Applied, FetchRequest, ListModel},
             selection::Selection,
@@ -251,6 +251,7 @@ pub struct ClipboardList {
     pub(super) images: Entity<KpImageCache>,
     icons: Entity<KpImageCache>,
     thumbnails: HashMap<Arc<str>, Thumbnail>,
+    thumbnail_epoch: u64,
     rows: Rows,
     visible: bool,
     pub(super) snapshot: Rc<RefCell<Snapshot>>,
@@ -358,6 +359,7 @@ impl ClipboardList {
             images,
             icons,
             thumbnails: HashMap::new(),
+            thumbnail_epoch: 0,
             rows: Rows::default(),
             visible: false,
             snapshot: Rc::default(),
@@ -404,8 +406,10 @@ impl ClipboardList {
             armed_click: None,
             _subscriptions: subscriptions,
         };
-        let request = list.model.reset_and_reload();
-        list.fetch(request, cx);
+        if !crate::platform::low_resource(cx) || crate::selftest::list_selftest() {
+            let request = list.model.reset_and_reload();
+            list.fetch(request, cx);
+        }
 
         list
     }
@@ -539,7 +543,9 @@ impl ClipboardList {
                     offset_in_item: px(0.),
                 });
                 let deferred = self.controller.take_reload_at_top(true);
-                if self.model.total() > 0 && self.model.get(0).is_none() {
+                if !self.model.loaded_initial()
+                    || self.model.total() > 0 && self.model.get(0).is_none()
+                {
                     // 深滚动可淘汰包括置顶行在内的第一页，Enter 必须等它重新加载。
                     self.freshness.changed();
                     self.reload(cx);
@@ -585,11 +591,31 @@ impl ClipboardList {
                     close_dialog(window, cx);
                     self.finish_note(false, window, cx);
                 }
-                // 隐藏即释放（附录 B §5.3）：缩略图位图全部还给图集，行缓存只留第一页。
+                // 取消旧一轮的请求，避免下次打开同一张图片时旧结果又写回。
+                self.thumbnail_epoch = self.thumbnail_epoch.wrapping_add(1);
+                self.thumbnails
+                    .retain(|_, state| !matches!(state, Thumbnail::Pending));
                 self.images
                     .update(cx, |images, cx| images.clear(Some(window), cx));
-                self.model.release_rows();
-                // 缩略图路径只是字符串，留着；与 1.x 的 `useImageThumbnail` 一样封顶 512 条。
+                let low_resource = crate::platform::low_resource(cx);
+                self.model.release_rows(low_resource);
+                if low_resource {
+                    self.icons
+                        .update(cx, |icons, cx| icons.clear(Some(window), cx));
+                    self.thumbnails.clear();
+                }
+                if crate::selftest::enabled(crate::selftest::PLATFORM) {
+                    crate::platform::probe_event(
+                        "list_hidden",
+                        &format!(
+                            "rows={} images={} reserved_bytes={}",
+                            self.model.cached_rows(),
+                            self.images.read(cx).stats().entries,
+                            self.images.read(cx).reserved()
+                        ),
+                    );
+                }
+                // 标准模式只保留有限的路径字符串。
                 if self.thumbnails.len() > THUMBNAIL_PATHS_MAX {
                     self.thumbnails.clear();
                 }
@@ -826,7 +852,7 @@ impl ClipboardList {
         drop(snapshot);
         self.controller.set_first_visible(first);
 
-        if self.model.loaded_initial() && self.rows.count > 0 {
+        if self.visible && self.model.loaded_initial() && self.rows.count > 0 {
             let visible = first..last + 1;
             if let Some(request) = self.model.load_range(visible) {
                 self.fetch(request, cx);
@@ -969,12 +995,6 @@ impl ClipboardList {
             self.motion.reveal = Some(index);
             cx.notify();
         }
-    }
-
-    /// 停止自测中的平滑定位并恢复捕获前的滚动位置。
-    pub(super) fn stop_reveal(&mut self, cx: &mut Context<Self>) {
-        self.motion.reveal = None;
-        cx.notify();
     }
 
     /// ↑ / ↓（主窗口的按键转来）。
@@ -1532,46 +1552,32 @@ impl ClipboardList {
         }
     }
 
-    /// 卡片要的来源应用图标和文件行图标（顺序与 `ListItem::file_rows()` 相同）。
+    /// 卡片要的来源应用图标。
     fn card_icons(
         &mut self,
         item: &ListItem,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> (Option<Visual>, Vec<Option<Visual>>) {
+    ) -> Option<Visual> {
         let app_size = if self.layout.header_row { 14. } else { 16. };
-        let app_icon = item
-            .source_app_id
+        item.source_app_id
             .as_ref()
             .and(item.source_app_icon_path.as_deref())
-            .map(|path| self.icon(path, app_size, window, cx));
-
-        let file_icons = if item.kind == ItemKind::Files
-            && item.files_preview_kind != Some(FilesPreview::ImagePreview)
-        {
-            item.file_rows()
-                .iter()
-                .map(|row| {
-                    row.icon_path
-                        .as_deref()
-                        .map(|path| self.icon(path, 20., window, cx))
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-
-        (app_icon, file_icons)
+            .map(|path| self.icon(path, app_size, window, cx))
     }
 
     fn request_thumbnail(&mut self, file_name: Arc<str>, cx: &mut Context<Self>) {
         self.thumbnails
             .insert(file_name.clone(), Thumbnail::Pending);
+        let epoch = self.thumbnail_epoch;
         let future = self.source.thumbnail(file_name.clone());
 
         cx.spawn(async move |this, cx| {
             let result = future.await;
             this.update(cx, |list, cx| {
+                if list.thumbnail_epoch != epoch || !list.thumbnails.contains_key(&file_name) {
+                    return;
+                }
                 let thumbnail = match result {
                     Ok(path) => Thumbnail::Ready(Arc::from(path.to_string_lossy().as_ref())),
                     Err(err) => {
@@ -1606,7 +1612,7 @@ impl ClipboardList {
             return card::placeholder(env);
         };
         let image = self.visual(&item, window, cx);
-        let (app_icon, file_icons) = self.card_icons(&item, window, cx);
+        let app_icon = self.card_icons(&item, window, cx);
         let active = self.controller.is_active(index, &item.id);
         let selecting = self.selection.active();
         let hovered = self.hovered.as_ref() == Some(&item.id);
@@ -1684,7 +1690,6 @@ impl ClipboardList {
             effects,
             image,
             app_icon,
-            file_icons,
             show_original: hovered && self.settings.clipboard.content.show_original_preview,
             hint,
             checked: selecting && self.selection.is_checked(&item.id),
@@ -1838,6 +1843,10 @@ impl ClipboardList {
 
 impl Render for ClipboardList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let low = self.settings.general.low_resource || crate::platform::software_renderer();
+        self.images
+            .update(cx, |cache, _| cache.set_thumbnail_budget(low));
+
         let render_start = Instant::now();
         let font = theme::ui_family(cx);
         if self.rem != window.rem_size() || self.font != font {
@@ -2042,7 +2051,7 @@ impl Render for ClipboardList {
                 let local_x = source.origin.x - root.origin.x;
                 let local_y = ghost_top - root.origin.y;
                 let image = self.visual(&item, window, cx);
-                let (app_icon, file_icons) = self.card_icons(&item, window, cx);
+                let app_icon = self.card_icons(&item, window, cx);
                 let ghost = card::card(
                     &env,
                     &item,
@@ -2053,7 +2062,6 @@ impl Render for ClipboardList {
                         effects: Effects::settled(false, false),
                         image,
                         app_icon,
-                        file_icons,
                         show_original: false,
                         hint: None,
                         checked: false,

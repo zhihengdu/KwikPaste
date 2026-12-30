@@ -303,7 +303,7 @@ fn fixture_preview(item: &ListItem, thumbnails: &Path, text_view: PreviewTextVie
     use kwikpaste_core::{
         clipboard::{PreviewSnippet, split_words, word_spans},
         db::models::{ClipboardKind, ClipboardSubKind},
-        presenter::{ClipboardPreviewFileEntry, PreviewWordChip},
+        presenter::PreviewWordChip,
     };
 
     use crate::clipboard::model::item::{ItemKind, SubKind};
@@ -332,27 +332,10 @@ fn fixture_preview(item: &ListItem, thumbnails: &Path, text_view: PreviewTextVie
                 .collect()
         })
         .unwrap_or_default();
-    let files: Vec<ClipboardPreviewFileEntry> = item
-        .file_rows()
-        .iter()
-        .map(|row| ClipboardPreviewFileEntry {
-            path: row.path.to_string(),
-            name: row.name.to_string(),
-            is_dir: row.is_dir,
-            is_image: row.is_image,
-            exists: row.exists,
-            size: None,
-            icon_path: row.icon_path.as_deref().map(str::to_owned),
-        })
-        .collect();
     let metrics = match item.kind {
         ItemKind::Image => PreviewContentMetrics::Image {
             width: item.width.map(f64::from),
             height: item.height.map(f64::from),
-        },
-        ItemKind::Files => PreviewContentMetrics::Files {
-            shown: u32::try_from(files.len()).unwrap_or(u32::MAX),
-            total: u32::try_from(files.len()).unwrap_or(u32::MAX),
         },
         ItemKind::Text => {
             let text = text.as_deref().unwrap_or_default();
@@ -382,7 +365,6 @@ fn fixture_preview(item: &ListItem, thumbnails: &Path, text_view: PreviewTextVie
             kind: match item.kind {
                 ItemKind::Text => ClipboardKind::Text,
                 ItemKind::Image => ClipboardKind::Image,
-                ItemKind::Files => ClipboardKind::Files,
             },
             sub_kind: item.sub_kind.map(|sub_kind| match sub_kind {
                 SubKind::Rtf => ClipboardSubKind::Rtf,
@@ -403,8 +385,6 @@ fn fixture_preview(item: &ListItem, thumbnails: &Path, text_view: PreviewTextVie
             image_width: item.width.map(i64::from),
             image_height: item.height.map(i64::from),
             is_sensitive: item.is_sensitive,
-            total_files: files.len(),
-            files,
             words,
             snippets,
             words_truncated,
@@ -682,7 +662,7 @@ impl ClipboardSource for FixtureSource {
             Ok(match target {
                 OpenTarget::Link => item.summary.as_deref().map(str::to_owned),
                 OpenTarget::Email => item.summary.as_deref().map(|mail| format!("mailto:{mail}")),
-                OpenTarget::Reveal => item.file_rows().first().map(|row| row.path.to_string()),
+                OpenTarget::Reveal => None,
             })
         })
     }
@@ -890,9 +870,7 @@ mod tests {
         let assets = AssetSet {
             root: PathBuf::from("/tmp"),
             images: Vec::new(),
-            originals: Vec::new(),
             app_icons: Vec::new(),
-            file_icons: Vec::new(),
         };
         let source = FixtureSource::new(store, &assets).with_latency(Duration::from_millis(5));
 
@@ -929,9 +907,7 @@ mod tests {
         let assets = AssetSet {
             root: PathBuf::from("/tmp"),
             images: Vec::new(),
-            originals: Vec::new(),
             app_icons: Vec::new(),
-            file_icons: Vec::new(),
         };
         let source = FixtureSource::new(store, &assets);
         let list = |filter: ListFilter| {

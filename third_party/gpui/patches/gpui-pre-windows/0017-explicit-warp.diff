@@ -1,0 +1,177 @@
+diff --git a/src/directx_devices.rs b/src/directx_devices.rs
+--- a/src/directx_devices.rs
++++ b/src/directx_devices.rs
+@@ -5,7 +5,7 @@
+     Foundation::HMODULE,
+     Graphics::{
+         Direct3D::{
+-            D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL, D3D_FEATURE_LEVEL_10_1,
++            D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL, D3D_FEATURE_LEVEL_10_1,
+             D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1,
+         },
+         Direct3D11::{
+@@ -15,7 +15,7 @@
+         },
+         Dxgi::{
+             CreateDXGIFactory2, DXGI_CREATE_FACTORY_DEBUG, DXGI_CREATE_FACTORY_FLAGS,
+-            IDXGIAdapter1, IDXGIFactory6,
++            IDXGIAdapter, IDXGIAdapter1, IDXGIDevice, IDXGIFactory6, DXGI_ADAPTER_FLAG_SOFTWARE,
+         },
+     },
+ };
+@@ -155,7 +155,7 @@
+             D3D_FEATURE_LEVEL_10_1 => {
+                 log::info!("Created device with Direct3D 10.1 feature level.")
+             }
+-            _ => unreachable!(),
++            _ => anyhow::bail!("unexpected D3D feature level"),
+         }
+
+         Ok(Self {
+@@ -197,6 +197,26 @@
+     unsafe { Ok(CreateDXGIFactory2(factory_flag)?) }
+ }
+
++// [kwikpaste patch 0017] Use the same policy at startup and on device recovery.
++#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
++pub enum RendererMode {
++    #[default]
++    Auto,
++    Hardware,
++    Software,
++}
++
++static MODE: std::sync::OnceLock<RendererMode> = std::sync::OnceLock::new();
++static SOFTWARE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++pub fn configure_renderer(mode: RendererMode) -> Result<()> {
++    MODE.set(mode).map_err(|_| anyhow::anyhow!("renderer already configured"))
++}
++
++pub fn software_renderer() -> bool {
++    SOFTWARE.load(std::sync::atomic::Ordering::Acquire)
++}
++
+ #[inline]
+ fn get_adapter(
+     dxgi_factory: &IDXGIFactory6,
+@@ -207,36 +227,48 @@
+     ID3D11DeviceContext,
+     D3D_FEATURE_LEVEL,
+ )> {
+-    for adapter_index in 0.. {
+-        let adapter: IDXGIAdapter1 = unsafe { dxgi_factory.EnumAdapters(adapter_index)?.cast()? };
+-        if let Ok(desc) = unsafe { adapter.GetDesc1() } {
+-            let gpu_name = String::from_utf16_lossy(&desc.Description)
+-                .trim_matches(char::from(0))
+-                .to_string();
+-            log::info!("Using GPU: {}", gpu_name);
++    let mode = MODE.get().copied().unwrap_or_default();
++    let simulate = std::env::var_os("KWIKPASTE_SELFTEST").is_some_and(|v| v == "1")
++        && std::env::args_os().any(|v| v == "--selftest-no-hardware");
++    if mode != RendererMode::Software && !simulate {
++        for index in 0.. {
++            let base = match unsafe { dxgi_factory.EnumAdapters(index) } {
++                Ok(base) => base,
++                Err(err) => { log::debug!("DXGI enumeration ended: {err}"); break; }
++            };
++            let Some(adapter) = base.cast::<IDXGIAdapter1>().log_err() else { continue };
++            let Some(desc) = unsafe { adapter.GetDesc1() }.log_err() else { continue };
++            if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 { continue; }
++            let mut context = None;
++            let mut level = D3D_FEATURE_LEVEL::default();
++            if let Ok(device) = get_device(Some(&base), Some(&mut context), Some(&mut level), debug_layer_available)
++                .inspect_err(|err| log::warn!("D3D11 adapter {index}: {err:#}"))
++                && let Some(context) = context
++            {
++                log::info!("renderer=hardware {}", String::from_utf16_lossy(&desc.Description).trim_end_matches('\0'));
++                SOFTWARE.store(false, std::sync::atomic::Ordering::Release);
++                return Ok((adapter, device, context, level));
++            }
+         }
+-        // Check to see whether the adapter supports Direct3D 11 and create
+-        // the device if it does.
+-        let mut context: Option<ID3D11DeviceContext> = None;
+-        let mut feature_level = D3D_FEATURE_LEVEL::default();
+-        if let Some(device) = get_device(
+-            &adapter,
+-            Some(&mut context),
+-            Some(&mut feature_level),
+-            debug_layer_available,
+-        )
+-        .log_err()
+-        {
+-            return Ok((adapter, device, context.unwrap(), feature_level));
+-        }
+-    }
+-
+-    unreachable!()
++    }
++    if mode == RendererMode::Hardware {
++        anyhow::bail!("No compatible D3D11 hardware; try --renderer=software");
++    }
++    let mut context = None;
++    let mut level = D3D_FEATURE_LEVEL::default();
++    let device = get_device(None, Some(&mut context), Some(&mut level), false)
++        .context("D3D11 WARP initialization failed (requires FL 10.1+ and structured buffers)")?;
++    let dxgi = device.cast::<IDXGIDevice>()?;
++    let adapter = unsafe { dxgi.GetAdapter() }?.cast::<IDXGIAdapter1>()?;
++    let context = context.context("WARP returned no immediate context")?;
++    SOFTWARE.store(true, std::sync::atomic::Ordering::Release);
++    log::info!("renderer=software D3D11 WARP ({mode:?})");
++    Ok((adapter, device, context, level))
+ }
+
+ #[inline]
+ fn get_device(
+-    adapter: &IDXGIAdapter1,
++    adapter: Option<&IDXGIAdapter>,
+     context: Option<*mut Option<ID3D11DeviceContext>>,
+     feature_level: Option<*mut D3D_FEATURE_LEVEL>,
+     debug_layer_available: bool,
+@@ -250,7 +282,7 @@
+     unsafe {
+         D3D11CreateDevice(
+             adapter,
+-            D3D_DRIVER_TYPE_UNKNOWN,
++            if adapter.is_some() { D3D_DRIVER_TYPE_UNKNOWN } else { D3D_DRIVER_TYPE_WARP },
+             HMODULE::default(),
+             device_flags,
+             // 4x MSAA is required for Direct3D Feature Level 10.1 or better
+@@ -265,7 +297,7 @@
+             context,
+         )?;
+     }
+-    let device = device.unwrap();
++    let device = device.context("D3D11 returned no device")?;
+     let mut data = D3D11_FEATURE_DATA_D3D10_X_HARDWARE_OPTIONS::default();
+     unsafe {
+         device
+diff --git a/src/gpui_windows.rs b/src/gpui_windows.rs
+--- a/src/gpui_windows.rs
++++ b/src/gpui_windows.rs
+@@ -38,6 +38,8 @@
+ pub(crate) use window::*;
+ pub(crate) use wrapper::*;
+
++// [kwikpaste patch 0017] Configure before WindowsPlatform::new.
++pub use directx_devices::{RendererMode, configure_renderer, software_renderer};
+ pub use platform::WindowsPlatform;
+ pub use vsync::vsync_thread_alive; // [kwikpaste patch 0001]
+ pub use vsync::simulate_display_sleeping; // [kwikpaste patch 0006]
+diff --git a/src/directx_atlas.rs b/src/directx_atlas.rs
+--- a/src/directx_atlas.rs
++++ b/src/directx_atlas.rs
+@@ -171,7 +171,11 @@
+             width: DevicePixels(16384),
+             height: DevicePixels(16384),
+         };
+-        let size = min_size.min(&MAX_ATLAS_SIZE).max(&DEFAULT_ATLAS_SIZE);
++        // [kwikpaste patch 0017] Smaller initial WARP pages, never clip a larger tile.
++        let page = if crate::software_renderer() {
++            Size { width: DevicePixels(512), height: DevicePixels(512) }
++        } else { DEFAULT_ATLAS_SIZE };
++        let size = min_size.min(&MAX_ATLAS_SIZE).max(&page);
+         let pixel_format;
+         let bind_flag;
+         let bytes_per_pixel;

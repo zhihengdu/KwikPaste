@@ -50,7 +50,7 @@ pub struct EditItem {
 
 /// 开着的编辑窗，按记录区分。
 #[derive(Default)]
-struct EditorWindows(Vec<(Arc<str>, AnyWindowHandle)>);
+struct EditorWindows(Vec<(Arc<str>, AnyWindowHandle, gpui::Subscription)>);
 
 impl Global for EditorWindows {}
 
@@ -65,8 +65,8 @@ pub fn open(
         .default_global::<EditorWindows>()
         .0
         .iter()
-        .find(|(id, _)| *id == item.id)
-        .map(|(_, handle)| *handle);
+        .find(|(id, _, _)| *id == item.id)
+        .map(|(_, handle, _)| *handle);
     if let Some(handle) = open {
         return handle.update(cx, |_, window, cx| {
             crate::preferences::view::recall_window(window, cx);
@@ -86,16 +86,15 @@ pub fn open(
         });
         view
     })?;
-    cx.global_mut::<EditorWindows>().0.push((id, handle));
     let window_id = handle.window_id();
-    cx.on_window_closed(move |cx, closed_id| {
+    let close = cx.on_window_closed(move |cx, closed_id| {
         if closed_id == window_id {
             cx.global_mut::<EditorWindows>()
                 .0
-                .retain(|(_, handle)| handle.window_id() != window_id);
+                .retain(|(_, handle, _)| handle.window_id() != window_id);
         }
-    })
-    .detach();
+    });
+    cx.global_mut::<EditorWindows>().0.push((id, handle, close));
     Ok(())
 }
 

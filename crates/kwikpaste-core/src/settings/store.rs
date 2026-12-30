@@ -594,7 +594,7 @@ mod tests {
     // 2.0.9 的分组栏没有链接：列表仍是旧默认时补一次，改过的不动；补过之后隐藏链接不会再补回来。
     #[test]
     fn released_group_bar_gains_link_once() -> anyhow::Result<()> {
-        use crate::settings::GroupBarEntry::{Favorite, Files, Image, Link, Text};
+        use crate::settings::GroupBarEntry::{Favorite, Image, Link, Text};
 
         let fixture = crate::testing::Fixture::new();
         let config = fixture.paths.config_dir()?;
@@ -608,13 +608,13 @@ mod tests {
         let store = load(serde_json::json!(["favorite", "text", "image", "files"]))?;
         assert_eq!(
             store.snapshot().clipboard.window.group_bar,
-            [Favorite, Text, Image, Files, Link]
+            [Favorite, Text, Image, Link]
         );
         store.update(serde_json::json!({"clipboard": {"window": {"groupBar": ["favorite", "text", "image", "files"]}}}))?;
         let reloaded = SettingsStore::new(&fixture.paths, None)?;
         assert_eq!(
             reloaded.snapshot().clipboard.window.group_bar,
-            [Favorite, Text, Image, Files]
+            [Favorite, Text, Image]
         );
 
         let store = load(serde_json::json!(["text", "favorite"]))?;

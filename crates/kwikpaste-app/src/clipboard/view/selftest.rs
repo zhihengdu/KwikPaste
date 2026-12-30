@@ -2310,7 +2310,7 @@ pub fn stage_demo(panel: Entity<ClipboardPanel>, cx: &mut App) {
             .await;
         if !matches!(
             stage.as_str(),
-            "preview-words" | "preview-text" | "preview-image" | "preview-files" | "preview-html"
+            "preview-words" | "preview-text" | "preview-image" | "preview-html"
         ) {
             // 普通演示只展示卡片悬停态，不让延迟预览窗随捕获时序弹出。
             driver.list.update(cx, |list, cx| {
@@ -2327,7 +2327,6 @@ pub fn stage_demo(panel: Entity<ClipboardPanel>, cx: &mut App) {
                 | "preview-words"
                 | "preview-text"
                 | "preview-image"
-                | "preview-files"
                 | "preview-html"
         ) {
             // 截图状态固定在样例中的颜色条目，避免捕获时用户光标位置影响悬停底色。
@@ -2406,8 +2405,7 @@ impl Driver {
                 self.key(cx, "secondary-backspace");
             }
             "shortcuts" => self.key(cx, "secondary-k"),
-            "preview-words" | "preview-text" | "preview-image" | "preview-files"
-            | "preview-html" => {
+            "preview-words" | "preview-text" | "preview-image" | "preview-html" => {
                 let source = self.list.read_with(cx, |list, _| list.source.clone());
                 if stage == "preview-text" {
                     source
@@ -2420,9 +2418,6 @@ impl Driver {
                 }
                 let wanted: fn(&ListItem) -> bool = match stage {
                     "preview-image" => |item: &ListItem| item.kind == ItemKind::Image,
-                    "preview-files" => {
-                        |item: &ListItem| item.kind == ItemKind::Files && item.file_rows().len() > 1
-                    }
                     "preview-html" => |item: &ListItem| {
                         item.sub_kind == Some(crate::clipboard::model::item::SubKind::Html)
                     },
@@ -2442,24 +2437,12 @@ impl Driver {
                     list.hovered = Some(id.clone());
                     cx.notify();
                 });
-                let saved_scroll = self
-                    .list
-                    .read_with(cx, |list, _| list.state.logical_scroll_top());
                 self.list.update(cx, |list, cx| list.reveal_item(&id, cx));
                 // 面板刚显示后 vsync 线程最多停 1 秒（见报告），等它醒来出帧，卡片位置才记得下。
                 self.pause(cx, 1200).await;
                 self.list.update(cx, |list, cx| {
                     list.open_preview(id, PreviewTrigger::Keyboard, cx);
                 });
-                if stage == "preview-files" {
-                    // 文件图标由后台解码后才进入 GPUI 图集；自测等待一帧完整结果，避免首张截图落在 Loading。
-                    self.pause(cx, 4000).await;
-                    self.list.update(cx, |list, cx| {
-                        list.state.scroll_to(saved_scroll);
-                        list.stop_reveal(cx);
-                        cx.notify();
-                    });
-                }
             }
             "group-menu" => {
                 // 分组栏第一个自定义分组上按右键（1.x 的编辑、隐藏、删除菜单）。

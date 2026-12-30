@@ -53,7 +53,6 @@ pub trait ClipboardBackend {
     fn get_text(&self) -> Result<String>;
     fn get_html(&self) -> Result<String>;
     fn get_rich_text(&self) -> Result<String>;
-    fn get_files(&self) -> Result<Vec<String>>;
     /// 平台原生 PNG 表示的原始字节，不解码、不重新编码。
     fn get_png(&self) -> Result<Vec<u8>>;
     /// 把剪贴板上任意格式的图片（TIFF、DIB 等）解码后重新编码为 PNG。
@@ -105,10 +104,6 @@ impl<T: ClipboardBackend + ?Sized> ClipboardBackend for &T {
 
     fn get_rich_text(&self) -> Result<String> {
         (**self).get_rich_text()
-    }
-
-    fn get_files(&self) -> Result<Vec<String>> {
-        (**self).get_files()
     }
 
     fn get_png(&self) -> Result<Vec<u8>> {
@@ -193,6 +188,14 @@ impl SystemClipboard {
 
 impl ClipboardBackend for SystemClipboard {
     fn has(&self, format: ClipboardFormat) -> bool {
+        #[cfg(target_os = "macos")]
+        if matches!(format, ClipboardFormat::Files) {
+            // clipboard-rs 只探测 public.file-url，旧式文件列表需额外检查格式名。
+            return self.ctx.has(ContentFormat::Files)
+                || self
+                    .ctx
+                    .has(ContentFormat::Other("NSFilenamesPboardType".into()));
+        }
         self.ctx.has(match format {
             ClipboardFormat::Text => ContentFormat::Text,
             ClipboardFormat::Html => ContentFormat::Html,
@@ -256,10 +259,6 @@ impl ClipboardBackend for SystemClipboard {
 
     fn get_rich_text(&self) -> Result<String> {
         self.ctx.get_rich_text().map_err(clip_err)
-    }
-
-    fn get_files(&self) -> Result<Vec<String>> {
-        self.ctx.get_files().map_err(clip_err)
     }
 
     /// 规范化后才能和剪贴板里的长路径比较：Windows 的临时目录常是 8.3 短路径，大小写也可能不同；
@@ -934,14 +933,6 @@ impl ClipboardBackend for MemoryClipboard {
 
     fn get_rich_text(&self) -> Result<String> {
         self.lock().rtf.clone().ok_or_else(|| missing("rtf"))
-    }
-
-    fn get_files(&self) -> Result<Vec<String>> {
-        let state = self.lock();
-        if state.files_unreadable {
-            return Err(AppError::Clipboard("get files failed".to_owned()));
-        }
-        state.files.clone().ok_or_else(|| missing("files"))
     }
 
     fn temp_dir(&self) -> Option<PathBuf> {

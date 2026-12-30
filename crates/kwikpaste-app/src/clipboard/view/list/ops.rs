@@ -442,7 +442,7 @@ impl ClipboardList {
         match item.kind {
             _ if item.views_as_image() => self.view_image(item.id.clone(), cx),
             ItemKind::Text => self.edit_content(item.id.clone(), window, cx),
-            ItemKind::Image | ItemKind::Files => {}
+            ItemKind::Image => {}
         }
     }
 
@@ -478,7 +478,6 @@ impl ClipboardList {
         let open = match item.kind {
             ItemKind::Image => screen_pin::open_image,
             ItemKind::Text => screen_pin::open_text,
-            ItemKind::Files => return,
         };
         self.close_preview(cx);
         editing::request_panel(

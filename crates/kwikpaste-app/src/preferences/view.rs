@@ -73,6 +73,7 @@ const SIDEBAR_WIDTH: f32 = 11.875;
 const SIDEBAR_COLLAPSED_WIDTH: f32 = 4.;
 
 struct PreferencesWindow {
+    _close: gpui::Subscription,
     handle: AnyWindowHandle,
     view: WeakEntity<Preferences>,
 }
@@ -153,23 +154,34 @@ pub(super) fn open(cx: &mut App) -> anyhow::Result<()> {
         }
         crate::platform::reveal_after_first_frame(window, cx, |window, cx| {
             bring_window_to_front(window, cx);
+            crate::platform::probe_event("pref_open", "");
         });
         view
     })?;
-    cx.set_global(PreferencesWindow {
-        handle,
-        view: view.downgrade(),
-    });
     let window_id = handle.window_id();
     let owner = view.entity_id();
-    cx.on_window_closed(move |cx, closed_id| {
+    let close = cx.on_window_closed(move |cx, closed_id| {
         if closed_id == window_id {
             hotkey::resume(owner, cx);
             let _ = cx.remove_global::<PreferencesWindow>();
+            crate::platform::probe_event("pref_close", "");
         }
-    })
-    .detach();
+    });
+    cx.set_global(PreferencesWindow {
+        _close: close,
+        handle,
+        view: view.downgrade(),
+    });
     Ok(())
+}
+
+/// 平台探针只关闭自己的偏好窗口，复用正常的窗口销毁与快捷键恢复回调。
+pub(crate) fn close_for_probe(cx: &mut App) -> anyhow::Result<()> {
+    let handle = cx
+        .try_global::<PreferencesWindow>()
+        .ok_or_else(|| anyhow::anyhow!("preferences not open"))?
+        .handle;
+    handle.update(cx, |_, window, _| window.remove_window())
 }
 
 /// 导入确认框开在唯一的偏好窗里：已经开着就复用并带到前台，否则先打开。
@@ -1639,10 +1651,7 @@ impl Preferences {
         let entity = cx.entity().downgrade();
         let cleanup_action = matches!(
             id,
-            "history.cleanupStatus"
-                | "localData.cleanCache"
-                | "localData.missingFiles"
-                | "localData.clearHistory"
+            "history.cleanupStatus" | "localData.cleanCache" | "localData.clearHistory"
         );
         let label = self.changes.action_label(id, label);
         Button::new(format!("action-{id}"), label)
@@ -1655,7 +1664,7 @@ impl Preferences {
                 entity.update(cx, |this, cx| match id {
                     "backup.export" => this.open_export(ExportKind::Backup, window, cx),
                     "backup.importHistory" => this.import_backup(window, cx),
-                    "localData.cleanCache" | "localData.missingFiles" | "history.cleanupStatus" => {
+                    "localData.cleanCache" | "history.cleanupStatus" => {
                         this.clean_up(id, window, cx)
                     }
                     "localData.clearHistory" => this.clear_history(window, cx),
@@ -4468,7 +4477,6 @@ impl Render for RetentionRuleEditor {
             .selected_value(cx)
             .is_some_and(|value| value.as_ref() == "forever");
         let min_size_kb = self.min_size.clamped(cx);
-        let files_no_size = min_size_kb > 0 && self.categories.contains(&ContentCategory::Files);
         let categories = ContentCategory::ALL.into_iter().map(|category| {
             let checked = self.categories.contains(&category);
             let entity = entity.clone();
@@ -4558,14 +4566,6 @@ impl Render for RetentionRuleEditor {
                                 )
                             }),
                     )
-                    .when(files_no_size, |field| {
-                        field.child(
-                            div()
-                                .kp_text(TextSize::Xs)
-                                .text_color(tokens.text.muted)
-                                .child(i18n::t("preferences:retentionRules.form.filesNoSize")),
-                        )
-                    })
                     .into_any_element(),
                 tokens,
             ))
@@ -5591,9 +5591,9 @@ mod tests {
     fn capture_order_drag_reorders_without_dropping_kinds() {
         let mut order = CaptureKind::default_order();
         let last = order.len() - 1;
-        assert!(reorder_capture_kinds(&mut order, CaptureKind::Files, last));
+        assert!(reorder_capture_kinds(&mut order, CaptureKind::Image, last));
         assert_eq!(order.len(), CaptureKind::default_order().len());
-        assert_eq!(order.last(), Some(&CaptureKind::Files));
-        assert!(!reorder_capture_kinds(&mut order, CaptureKind::Files, last));
+        assert_eq!(order.last(), Some(&CaptureKind::Image));
+        assert!(!reorder_capture_kinds(&mut order, CaptureKind::Image, last));
     }
 }

@@ -10,7 +10,6 @@ pub enum MenuAction {
     Paste,
     PasteImageAsFile,
     PasteAsPlainText,
-    PasteAsPath,
     Copy,
     ViewImage,
     PinToScreen,
@@ -36,7 +35,6 @@ const GROUPS: [&[MenuAction]; 4] = [
         MenuAction::Paste,
         MenuAction::PasteImageAsFile,
         MenuAction::PasteAsPlainText,
-        MenuAction::PasteAsPath,
         MenuAction::Copy,
         MenuAction::ViewImage,
         MenuAction::PinToScreen,
@@ -66,7 +64,6 @@ impl MenuAction {
         Some(match self {
             Self::Paste => ItemAction::Paste,
             Self::PasteAsPlainText => ItemAction::PasteAsPlainText,
-            Self::PasteAsPath => ItemAction::PasteAsPath,
             Self::Copy => ItemAction::Copy,
             Self::SaveImage => ItemAction::SaveImage,
             Self::SplitWords => ItemAction::SplitWords,
@@ -95,7 +92,7 @@ impl MenuAction {
         use kwikpaste_core::settings::{PanelAction, effective_panel_keys};
         let action = match self {
             Self::Paste => PanelAction::PasteSelected,
-            Self::PasteAsPlainText | Self::PasteAsPath => PanelAction::PasteSelectedPlain,
+            Self::PasteAsPlainText => PanelAction::PasteSelectedPlain,
             Self::Copy => PanelAction::CopySelected,
             Self::SplitWords => PanelAction::SplitSelected,
             Self::OpenLink | Self::SendEmail | Self::RevealInFinder | Self::RevealInExplorer => {
@@ -125,7 +122,6 @@ impl MenuAction {
             Self::Paste => "clipboard:menu.paste",
             Self::PasteImageAsFile => "clipboard:menu.pasteAsFile",
             Self::PasteAsPlainText => "clipboard:menu.pasteAsPlainText",
-            Self::PasteAsPath => "clipboard:menu.pasteAsPath",
             Self::Copy => "clipboard:menu.copy",
             Self::ViewImage => "clipboard:menu.viewImage",
             Self::PinToScreen => "clipboard:menu.pinToScreen",
@@ -166,7 +162,6 @@ pub fn menu_groups(item: &ListItem, can_delete: bool, has_groups: bool) -> Vec<V
         MenuAction::PinToScreen => match item.kind {
             super::item::ItemKind::Text => true,
             super::item::ItemKind::Image => item.available_actions.contains(&ItemAction::SaveImage),
-            super::item::ItemKind::Files => false,
         },
         _ => match action.item_action() {
             Some(wanted) => item.available_actions.contains(&wanted),
@@ -265,11 +260,8 @@ mod tests {
                 .as_deref(),
             Some("secondary-e")
         );
-        for kind in [
-            super::super::item::ItemKind::Image,
-            super::super::item::ItemKind::Files,
-        ] {
-            item.kind = kind;
+        {
+            item.kind = super::super::item::ItemKind::Image;
             assert_eq!(
                 menu_groups(&item, true, false),
                 vec![vec![MenuAction::EditNote]]

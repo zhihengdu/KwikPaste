@@ -218,13 +218,6 @@
     "details": "Design review · 3:00 PM, room 302, meeting ID 827 615 309",
     "earlier": "5 min",
     "expand": "Expand preview",
-    "files": {
-      "file1": "Notes.md",
-      "file2": "Sketch.png",
-      "file3": "Style guide.pdf",
-      "file4": "Timeline.xlsx",
-      "file5": "Release.txt"
-    },
     "folder": "Project files",
     "image": "Sample image",
     "lines": {
@@ -251,11 +244,6 @@
     "empty": "Nothing to clean up",
     "historyDone_one": "Removed {{count}} record and freed about {{size}}",
     "historyDone_other": "Removed {{count}} records and freed about {{size}}",
-    "missingBody": "Only regular entries where every file is missing will be removed. Favorites, pins, grouped items and items with notes are kept. Connect external and network drives first to avoid removing offline entries. Original files are untouched.",
-    "missingDone_one": "Removed {{count}} missing file entry",
-    "missingDone_other": "Removed {{count}} missing file entries",
-    "missingTitle_one": "Remove {{count}} missing file entry?",
-    "missingTitle_other": "Remove {{count}} missing file entries?",
     "paused": "Automatic cleanup is paused because some rules could not be loaded. Review and update the rules to resume.",
     "remove": "Remove entries",
     "working": "Working…"
@@ -340,7 +328,7 @@
       "cleanCache": "Clean",
       "hints": {
         "database": "Text records, search index and groups",
-        "icon": "Source app and file type icons",
+        "icon": "Source app icons",
         "image": "Original images and thumbnails",
         "other": "Settings, window state and other files"
       },
@@ -412,14 +400,14 @@
     "merged": "Merge into one file",
     "newFolder": "A new export folder will be created inside the selected folder. Existing files will not be overwritten.",
     "noGroups": "Choose at least one group or include ungrouped records",
-    "notBackup": "For reading, organizing and sharing, not full restoration. Settings are not included. HTML / RTF retain original markup; images and files contain references only, not resources.",
+    "notBackup": "For reading, organizing and sharing, not full restoration. Settings are not included. HTML / RTF retain original markup; images contain references only, not resources.",
     "output": "Output layout",
     "pickDirectory": "Choose where to save the export folder",
     "plainWarning": "Exports are unencrypted. Anyone with the files can read their contents.",
     "preview": "Preview export",
     "previewRequired": "Preview a non-empty export first; confirm the risk when including sensitive content",
     "range": "Content scope",
-    "references": "{{count}} image or file records contain references only and may be unavailable on another computer",
+    "references": "{{count}} image records contain references only and may be unavailable on another computer",
     "retryPreview": "Check the options and preview again before exporting",
     "selectedGroups": "Selected groups",
     "selectGroups": "Choose groups to export",
@@ -459,7 +447,6 @@
       "categories": "Content types",
       "categoriesPlaceholder": "All types",
       "conditions": "Other conditions",
-      "filesNoSize": "File records have no size, so a size condition never matches files.",
       "keep": "Keep for",
       "keepHint": "Records matching this rule are cleaned up once they go unused for this long. Maximum Items and the storage limit still apply to all regular records.",
       "minSize": "Larger than",
@@ -508,7 +495,6 @@
       "text": "Plain Text"
     },
     "numberSuffixes": {
-      "files": "files",
       "gb": "GB",
       "hours": "hours",
       "items": "items",
@@ -655,16 +641,6 @@
         }
       },
       "appearance": {
-        "fileMaxCount": {
-          "options": {
-            "1": "1",
-            "2": "2",
-            "3": "3",
-            "4": "4",
-            "5": "5"
-          },
-          "title": "Maximum Files Shown"
-        },
         "fontFamily": {
           "default": "Default",
           "getMiSans": "Get MiSans…",
@@ -822,6 +798,19 @@
         }
       },
       "control": {
+        "lowResource": {
+          "title": "Low resource mode",
+          "description": "Reduce motion, disable blur and release list and icon caches on hide."
+        },
+        "renderer": {
+          "title": "Renderer",
+          "description": "Restart to apply. Auto prefers hardware and falls back to WARP.",
+          "options": {
+            "auto": "Auto",
+            "hardware": "Hardware",
+            "software": "Software (WARP)"
+          }
+        },
         "autoStart": {
           "macos": {
             "title": "Launch at Login"
@@ -982,11 +971,6 @@
           "controlLabel": "Open",
           "title": "Log Directory"
         },
-        "missingFiles": {
-          "controlLabel": "Check entries",
-          "description": "Review regular entries with no remaining files before removing them. Original files are untouched.",
-          "title": "Missing file entries"
-        },
         "storageLimit": {
           "description": "Based on actual usage. 1 GB = 1,024 MB. Choose what happens at the limit below.",
           "title": "Storage Limit"
@@ -1030,10 +1014,6 @@
             "singleClickPaste": "Single-click to paste"
           },
           "title": "Left Mouse Button"
-        },
-        "fileMode": {
-          "description": "Paste the path instead of the file itself.",
-          "title": "Paste File Paths by Default"
         },
         "middleClick": {
           "options": {

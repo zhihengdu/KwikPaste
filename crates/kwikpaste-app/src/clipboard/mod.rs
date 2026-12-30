@@ -73,9 +73,7 @@ pub fn prepare_source() -> PreparedSource {
             AssetSet {
                 root: assets_dir,
                 images: Vec::new(),
-                originals: Vec::new(),
                 app_icons: Vec::new(),
-                file_icons: Vec::new(),
             }
         }
     };
@@ -166,9 +164,7 @@ pub fn build_panel(
                 &AssetSet {
                     root: synthetic::default_assets_dir(),
                     images: Vec::new(),
-                    originals: Vec::new(),
                     app_icons: Vec::new(),
-                    file_icons: Vec::new(),
                 },
             ))
         }

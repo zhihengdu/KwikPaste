@@ -5,13 +5,13 @@
 //! - 空格（设置打开时）：按住预览当前项，↑/↓ 换当前项时跟着换，松开关；松开时指针在预览窗里就转成
 //!   悬停式（离开预览窗再关）。
 //! - 关：面板隐藏、换筛选条件、滚动（悬停式）、Esc、对这一条做了粘贴 / 复制 / 删除等操作。
-//! - Mod+滚轮停在图片卡片（含单个图片文件）或预览图上：没开预览就立刻打开，开着就放大缩小预览里的图。
+//! - Mod+滚轮停在图片卡片或预览图上：没开预览就立刻打开，开着就放大缩小预览里的图。
 //!   预览窗不激活，面板不收起，键盘也还在面板上（大图预览窗会抢前台，面板跟着收起）。
 //!
 //! 预览窗的几何在打开时按卡片在屏幕上的位置算（见 [`crate::clipboard::model::preview::geometry`]）：
 //! 卡片的位置由列表渲染时挂在卡片上的 canvas 记下。
 
-use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc, time::Duration};
+use std::{cell::RefCell, rc::Rc, sync::Arc, time::Duration};
 
 use futures::channel::oneshot;
 use gpui::{
@@ -250,10 +250,6 @@ impl ClipboardList {
                 if let Some((id, _)) = self.previewing.session.clone() {
                     self.view_image(id, cx);
                 }
-            }
-            PreviewEvent::Reveal(path) => {
-                self.close_preview(cx);
-                cx.reveal_path(Path::new(path.as_ref()));
             }
             PreviewEvent::EditText => self.edit_preview_text(cx),
         }

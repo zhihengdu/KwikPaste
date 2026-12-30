@@ -196,7 +196,6 @@ fn lead(item: &ListItem, color: gpui::Hsla) -> AnyElement {
     }
     let icon = match (item.kind, item.sub_kind) {
         (ItemKind::Image, _) => IconName::GroupImage,
-        (ItemKind::Files, _) => IconName::GroupFiles,
         (ItemKind::Text, Some(SubKind::Url)) => IconName::Link,
         (ItemKind::Text, Some(SubKind::Email)) => IconName::Mail,
         (ItemKind::Text, _) => IconName::GroupText,
@@ -219,13 +218,6 @@ fn label(item: &ListItem) -> SharedString {
             .and_then(|text| text.lines().map(str::trim).find(|line| !line.is_empty()))
             .unwrap_or_default()
             .to_owned()
-            .into(),
-        ItemKind::Files => item
-            .file_rows()
-            .iter()
-            .map(|row| &*row.name)
-            .collect::<Vec<_>>()
-            .join(", ")
             .into(),
         ItemKind::Image => match (item.width, item.height) {
             (Some(width), Some(height)) => {

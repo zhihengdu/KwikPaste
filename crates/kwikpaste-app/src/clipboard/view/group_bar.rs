@@ -204,7 +204,6 @@ impl GroupBar {
         let (id, entry) = match kind {
             Category::Text => ("group-text", GroupBarEntry::Text),
             Category::Image => ("group-image", GroupBarEntry::Image),
-            Category::Files => ("group-files", GroupBarEntry::Files),
             Category::Link => ("group-link", GroupBarEntry::Link),
         };
         let (icon, label) = entry_glyph(entry);

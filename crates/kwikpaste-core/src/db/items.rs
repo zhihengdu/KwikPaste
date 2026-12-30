@@ -16,8 +16,7 @@ const SELECT_ITEM: &str = "SELECT id, kind, sub_kind, group_id, source_app_id, c
 
 /// 列表/单条刷新场景的精简 SELECT：text 类型条目的 `content` 与 `search_text` 一律置空，
 /// 由前端用 `summary` 渲染。HTML/RTF/长纯文本可能很大（用户复制整段文档），
-/// 整段过 IPC + 进 DOM 是这条链路最昂贵的一环；image/files 的 content 是
-/// 文件名 / 路径列表，保留原值。预览/写回走 [`find_item_by_id`] 拿完整 content。
+/// 图片只保留文件名。预览/写回走 [`find_item_by_id`] 拿完整 content。
 ///
 /// LEFT JOIN `clipboard_apps` 顺带把来源应用名 / 图标文件名带回，前端直接渲染，
 /// 不再额外发 list_clipboard_apps + get_clipboard_app_icon_path 请求。
@@ -26,7 +25,7 @@ const LIST_SELECT_ITEM: &str = "SELECT clipboard_items.id, clipboard_items.kind,
      CASE WHEN clipboard_items.kind = 'text' THEN '' ELSE clipboard_items.content END AS content, \
      clipboard_items.content_hash, \
      CASE WHEN clipboard_items.kind = 'text' THEN NULL ELSE clipboard_items.search_text END AS search_text, \
-     clipboard_items.summary, clipboard_items.file_types, clipboard_items.size, \
+     clipboard_items.summary, NULL AS file_types, clipboard_items.size, \
      clipboard_items.width, clipboard_items.height, clipboard_items.use_count, \
      clipboard_items.is_favorite, clipboard_items.is_pinned, \
      clipboard_items.is_sensitive, \
@@ -85,13 +84,18 @@ fn kind_tag(kind: ClipboardKind) -> &'static str {
 /// 同时补齐未分组记录的分组，保留已有分组；不存在的目标分组按未分组处理。
 /// 未命中 → 调用 [`insert_item`] 插入。返回生效行 id 与是否去重。
 pub async fn upsert_item(pool: &SqlitePool, item: &ClipboardItem) -> Result<UpsertResult> {
+    if item.kind == ClipboardKind::Files {
+        return Err(crate::error::AppError::Clipboard(
+            "unsupported legacy kind".into(),
+        ));
+    }
     if let Some(existing) = find_item_by_content_hash(pool, &item.content_hash).await? {
         increment_item_use_count(pool, &existing).await?;
         if let Some(group_id) = item.group_id.as_deref() {
             sqlx::query(
                 "UPDATE clipboard_items
                  SET group_id = (SELECT id FROM clipboard_groups WHERE id = ?)
-                 WHERE id = ? AND group_id IS NULL",
+                 WHERE kind != 'files' AND id = ? AND group_id IS NULL",
             )
             .bind(group_id)
             .bind(&existing)
@@ -102,7 +106,7 @@ pub async fn upsert_item(pool: &SqlitePool, item: &ClipboardItem) -> Result<Upse
         // 规则新增后再次复制同一内容，也要收紧敏感标记；不清除历史敏感状态。
         if item.is_sensitive {
             sqlx::query(
-                "UPDATE clipboard_items SET is_sensitive = 1 WHERE id = ? AND is_sensitive = 0",
+                "UPDATE clipboard_items SET is_sensitive = 1 WHERE kind != 'files' AND id = ? AND is_sensitive = 0",
             )
             .bind(&existing)
             .execute(pool)
@@ -125,7 +129,7 @@ pub async fn upsert_item(pool: &SqlitePool, item: &ClipboardItem) -> Result<Upse
 /// 按内容哈希只读取最新记录的 ID，避免去重时加载完整正文和搜索文本。
 pub async fn find_item_by_content_hash(pool: &SqlitePool, hash: &str) -> Result<Option<String>> {
     let id = sqlx::query_scalar::<_, String>(
-        "SELECT id FROM clipboard_items WHERE content_hash = ? ORDER BY created_at DESC LIMIT 1",
+        "SELECT id FROM clipboard_items WHERE kind != 'files' AND content_hash = ? ORDER BY created_at DESC LIMIT 1",
     )
     .bind(hash)
     .fetch_optional(pool)
@@ -136,6 +140,11 @@ pub async fn find_item_by_content_hash(pool: &SqlitePool, hash: &str) -> Result<
 
 /// 插入一条剪贴板记录（不做去重；去重请走 [`upsert_item`]）。最后使用时间取 `updated_at`。
 pub async fn insert_item(pool: &SqlitePool, item: &ClipboardItem) -> Result<()> {
+    if item.kind == ClipboardKind::Files {
+        return Err(crate::error::AppError::Clipboard(
+            "unsupported legacy kind".into(),
+        ));
+    }
     sqlx::query(
         "INSERT INTO clipboard_items \
          (id, kind, sub_kind, group_id, source_app_id, content, content_hash, search_text, \
@@ -227,7 +236,8 @@ pub async fn find_item_id_at(
 /// 按 `id` 查找单条记录，不存在时返回 `None`。
 pub async fn find_item_by_id(pool: &SqlitePool, id: &str) -> Result<Option<ClipboardItem>> {
     let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(SELECT_ITEM);
-    qb.push(" WHERE id = ").push_bind(id.to_owned());
+    qb.push(" WHERE kind != 'files' AND id = ")
+        .push_bind(id.to_owned());
 
     let item = qb
         .build_query_as::<ClipboardItem>()
@@ -246,7 +256,7 @@ pub async fn find_item_for_list_by_id(
     id: &str,
 ) -> Result<Option<ClipboardItem>> {
     let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(LIST_SELECT_ITEM);
-    qb.push(" WHERE clipboard_items.id = ")
+    qb.push(" WHERE clipboard_items.kind != 'files' AND clipboard_items.id = ")
         .push_bind(id.to_owned());
 
     let item = qb
@@ -264,7 +274,7 @@ pub async fn toggle_item_favorite(pool: &SqlitePool, id: &str) -> Result<bool> {
          SET is_favorite = NOT is_favorite,
              favorite_order = CASE WHEN is_favorite THEN NULL
                  ELSE 1 + COALESCE((SELECT MAX(favorite_order) FROM clipboard_items), 0) END
-         WHERE id = ? RETURNING is_favorite",
+         WHERE kind != 'files' AND id = ? RETURNING is_favorite",
     )
     .bind(id)
     .fetch_one(pool)
@@ -280,7 +290,7 @@ pub async fn mark_item_favorite(pool: &SqlitePool, id: &str) -> Result<()> {
          SET is_favorite = 1,
              favorite_order = CASE WHEN is_favorite AND favorite_order IS NOT NULL THEN favorite_order
                  ELSE 1 + COALESCE((SELECT MAX(favorite_order) FROM clipboard_items), 0) END
-         WHERE id = ?",
+         WHERE kind != 'files' AND id = ?",
     )
     .bind(id)
     .execute(pool)
@@ -296,7 +306,7 @@ pub async fn toggle_item_pinned(pool: &SqlitePool, id: &str) -> Result<bool> {
          SET is_pinned = NOT is_pinned,
              pin_order = CASE WHEN is_pinned THEN NULL
                  ELSE 1 + COALESCE((SELECT MAX(pin_order) FROM clipboard_items), 0) END
-         WHERE id = ? RETURNING is_pinned",
+         WHERE kind != 'files' AND id = ? RETURNING is_pinned",
     )
     .bind(id)
     .fetch_one(pool)
@@ -319,12 +329,12 @@ pub async fn reorder_item(
     };
     let (select_sql, update_sql) = match section {
         ReorderSection::Pinned => (
-            "SELECT id FROM clipboard_items WHERE is_pinned = 1 ORDER BY pin_order DESC, updated_at DESC, created_at DESC",
-            "UPDATE clipboard_items SET pin_order = ? WHERE id = ?",
+            "SELECT id FROM clipboard_items WHERE kind != 'files' AND is_pinned = 1 ORDER BY pin_order DESC, updated_at DESC, created_at DESC",
+            "UPDATE clipboard_items SET pin_order = ? WHERE kind != 'files' AND id = ?",
         ),
         ReorderSection::Favorite => (
-            "SELECT id FROM clipboard_items WHERE is_favorite = 1 AND is_pinned = 0 ORDER BY favorite_order DESC, updated_at DESC, created_at DESC",
-            "UPDATE clipboard_items SET favorite_order = ? WHERE id = ?",
+            "SELECT id FROM clipboard_items WHERE kind != 'files' AND is_favorite = 1 AND is_pinned = 0 ORDER BY favorite_order DESC, updated_at DESC, created_at DESC",
+            "UPDATE clipboard_items SET favorite_order = ? WHERE kind != 'files' AND id = ?",
         ),
     };
     let mut tx = pool
@@ -376,7 +386,7 @@ pub async fn reorder_item(
 
 /// 更新备注，传 `None` 清空备注。
 pub async fn update_item_note(pool: &SqlitePool, id: &str, note: Option<&str>) -> Result<()> {
-    sqlx::query("UPDATE clipboard_items SET note = ? WHERE id = ?")
+    sqlx::query("UPDATE clipboard_items SET note = ? WHERE kind != 'files' AND id = ?")
         .bind(note)
         .bind(id)
         .execute(pool)
@@ -394,7 +404,7 @@ pub async fn update_item_text_content(pool: &SqlitePool, item: &ClipboardItem) -
                      'file_types', file_types, 'width', width, 'height', height)), \
          content = ?, content_hash = ?, search_text = ?, \
          summary = ?, size = ?, sub_kind = ?, file_types = ?, width = ?, height = ? \
-         WHERE id = ? AND kind = 'text'",
+         WHERE kind != 'files' AND id = ? AND kind = 'text'",
     )
     .bind(&item.content)
     .bind(&item.content_hash)
@@ -430,7 +440,7 @@ pub async fn restore_item_original_content(pool: &SqlitePool, id: &str) -> Resul
          file_types = json_extract(original_content, '$.file_types'), \
          width = json_extract(original_content, '$.width'), \
          height = json_extract(original_content, '$.height'), original_content = NULL \
-         WHERE id = ? AND original_content IS NOT NULL",
+         WHERE kind != 'files' AND id = ? AND original_content IS NOT NULL",
     )
     .bind(id)
     .execute(pool)
@@ -446,7 +456,7 @@ pub async fn restore_item_original_content(pool: &SqlitePool, id: &str) -> Resul
 
 /// 更新条目所属分组；不刷新 `updated_at`，避免污染最近使用排序。
 pub async fn update_item_group(pool: &SqlitePool, id: &str, group_id: Option<&str>) -> Result<()> {
-    sqlx::query("UPDATE clipboard_items SET group_id = ? WHERE id = ?")
+    sqlx::query("UPDATE clipboard_items SET group_id = ? WHERE kind != 'files' AND id = ?")
         .bind(group_id)
         .bind(id)
         .execute(pool)
@@ -460,7 +470,7 @@ pub async fn increment_item_use_count(pool: &SqlitePool, id: &str) -> Result<()>
     let now = Utc::now();
     sqlx::query(
         "UPDATE clipboard_items SET use_count = use_count + 1, updated_at = ?, last_used_at = ? \
-         WHERE id = ?",
+         WHERE kind != 'files' AND id = ?",
     )
     .bind(now)
     .bind(now)
@@ -474,7 +484,7 @@ pub async fn increment_item_use_count(pool: &SqlitePool, id: &str) -> Result<()>
 /// 只刷新最后使用时间：「复用时更新」关闭时从历史复制 / 粘贴也算用过，
 /// 自动清理据此判断，列表排序与使用次数保持不变。
 pub async fn touch_item_last_used(pool: &SqlitePool, id: &str) -> Result<()> {
-    sqlx::query("UPDATE clipboard_items SET last_used_at = ? WHERE id = ?")
+    sqlx::query("UPDATE clipboard_items SET last_used_at = ? WHERE kind != 'files' AND id = ?")
         .bind(Utc::now())
         .bind(id)
         .execute(pool)
@@ -490,7 +500,7 @@ pub async fn touch_item_last_used(pool: &SqlitePool, id: &str) -> Result<()> {
 /// 删行后该文件必为孤儿，调用方可直接删，无需引用计数。
 pub async fn delete_item(pool: &SqlitePool, id: &str) -> Result<Option<String>> {
     let row = sqlx::query_as::<_, (ClipboardKind, String)>(
-        "DELETE FROM clipboard_items WHERE id = ? RETURNING kind, content",
+        "DELETE FROM clipboard_items WHERE kind != 'files' AND id = ? RETURNING kind, content",
     )
     .bind(id)
     .fetch_optional(pool)
@@ -506,44 +516,6 @@ fn image_file_name(kind: ClipboardKind, content: String) -> Option<String> {
 
 /// 批量删除单条 `DELETE` 最多绑定的 id 数，远低于 SQLite 的绑定变量上限。
 const DELETE_BATCH_SIZE: usize = 500;
-
-/// 失效文件清理只扫描未受保护的普通文件记录，沿用自动清理的保护范围。
-pub async fn unprotected_file_items(pool: &SqlitePool) -> Result<Vec<(String, String)>> {
-    Ok(sqlx::query_as(concat!(
-        "SELECT id, content FROM clipboard_items WHERE kind = 'files' AND ",
-        super::retention::removable!()
-    ))
-    .fetch_all(pool)
-    .await
-    .context("failed to list file items")?)
-}
-
-/// 只删除预演过的文件记录。在写入事务内再次校验路径和保护状态，避免删除确认期间修改过的内容。
-pub(crate) async fn delete_missing_file_items(
-    pool: &SqlitePool,
-    confirmed: &[(String, String)],
-) -> Result<CleanupOutcome> {
-    let mut outcome = CleanupOutcome::default();
-    if confirmed.is_empty() {
-        return Ok(outcome);
-    }
-    let mut tx = pool.begin().await.context("failed to begin file cleanup")?;
-    for (id, content) in confirmed {
-        let rows = sqlx::query_as::<_, DeletedRow>(concat!(
-            "DELETE FROM clipboard_items WHERE id = ? AND kind = 'files' AND content = ? AND ",
-            super::retention::removable!(),
-            " RETURNING kind, content, size"
-        ))
-        .bind(id)
-        .bind(content)
-        .fetch_all(&mut *tx)
-        .await
-        .context("failed to remove missing file item")?;
-        absorb_deleted(&mut outcome, rows);
-    }
-    tx.commit().await.context("failed to commit file cleanup")?;
-    Ok(outcome)
-}
 
 /// 按 id 批量删除，返回删除行数与被删图片文件名（供调用方删图）；不存在的 id 忽略。
 /// 所有分批在同一事务里完成，中途失败时一条都不删。
@@ -565,7 +537,7 @@ pub async fn delete_items(
         .context("failed to begin delete clipboard items transaction")?;
     for chunk in ids.chunks(DELETE_BATCH_SIZE) {
         let mut qb: QueryBuilder<Sqlite> =
-            QueryBuilder::new("DELETE FROM clipboard_items WHERE id IN (");
+            QueryBuilder::new("DELETE FROM clipboard_items WHERE kind != 'files' AND id IN (");
         let mut separated = qb.separated(", ");
         for id in chunk {
             separated.push_bind(id.as_str());
@@ -689,16 +661,13 @@ pub async fn clear_items(
     delete_favorites: bool,
     delete_pinned: bool,
 ) -> Result<CleanupOutcome> {
-    let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new("DELETE FROM clipboard_items");
-
-    let mut has_condition = false;
+    let mut qb: QueryBuilder<Sqlite> =
+        QueryBuilder::new("DELETE FROM clipboard_items WHERE kind != 'files'");
     if !delete_favorites {
-        qb.push(" WHERE is_favorite = 0");
-        has_condition = true;
+        qb.push(" AND is_favorite = 0");
     }
     if !delete_pinned {
-        qb.push(if has_condition { " AND " } else { " WHERE " });
-        qb.push("is_pinned = 0");
+        qb.push(" AND is_pinned = 0");
     }
     qb.push(" RETURNING kind, content, size");
 
@@ -861,33 +830,18 @@ async fn fetch_items_count(
     Ok(row.0)
 }
 
-/// 按扩展名（小写）认作图片的文件格式，列表的图片文件预览与「图片」分组共用。
-pub const IMAGE_FILE_EXTENSIONS: [&str; 13] = [
-    "jpg", "jpeg", "png", "webp", "avif", "gif", "svg", "bmp", "ico", "tif", "tiff", "heic", "apng",
-];
-
-/// 「图片」分组：图片记录，加上只复制了一个图片文件的文件记录（卡片按图片显示）。
-/// SQLite 的 `LIKE` 对 ASCII 不区分大小写，扩展名是常量，直接拼进 SQL。
-fn push_image_group_clause(qb: &mut QueryBuilder<Sqlite>) {
-    qb.push(
-        " AND (clipboard_items.kind = 'image' OR (clipboard_items.kind = 'files' \
-         AND instr(clipboard_items.content, char(10)) = 0 AND (",
-    );
-    for (index, ext) in IMAGE_FILE_EXTENSIONS.iter().enumerate() {
-        if index > 0 {
-            qb.push(" OR ");
-        }
-        qb.push(format!("clipboard_items.content LIKE '%.{ext}'"));
-    }
-    qb.push(")))");
-}
-
 /// 把当前查询的过滤条件追加到 `qb`（不含 ORDER BY / LIMIT / OFFSET），供列表查询与计数共用。
 fn push_filter_clauses(
     qb: &mut QueryBuilder<Sqlite>,
     q: &ClipboardItemQuery,
     keyword: &KeywordFilter,
 ) {
+    // 深分页的排序索引不含 kind；直接读取 kind 会让跳过的每一行都回表。
+    if q.offset >= DEFERRED_PAGE_OFFSET {
+        qb.push(" AND clipboard_items.rowid NOT IN (SELECT rowid FROM clipboard_items WHERE kind = 'files')");
+    } else {
+        qb.push(" AND clipboard_items.kind != 'files'");
+    }
     match keyword {
         KeywordFilter::Fts(expr) => {
             qb.push(" AND clipboard_items.rowid IN (SELECT rowid FROM clipboard_items_fts WHERE clipboard_items_fts MATCH ")
@@ -911,10 +865,9 @@ fn push_filter_clauses(
         Some(ClipboardGroupFilter::All) => (None, q.favorite),
         Some(ClipboardGroupFilter::Text) => (Some(ClipboardKind::Text), q.favorite),
         Some(ClipboardGroupFilter::Image) => {
-            push_image_group_clause(qb);
+            qb.push(" AND clipboard_items.kind = 'image'");
             (None, q.favorite)
         }
-        Some(ClipboardGroupFilter::Files) => (Some(ClipboardKind::Files), q.favorite),
         Some(ClipboardGroupFilter::Link) => {
             qb.push(" AND clipboard_items.sub_kind = ")
                 .push_bind(ClipboardSubKind::Url);
@@ -1258,7 +1211,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn image_group_includes_single_image_files() {
+    async fn legacy_files_are_invisible_and_survive_clear() {
         let pool = memory_pool().await;
         let mut image = sample_item("image");
         image.kind = ClipboardKind::Image;
@@ -1272,7 +1225,16 @@ mod tests {
             files.kind = ClipboardKind::Files;
             files.content = content.to_owned();
             files.content_hash = content_hash(ClipboardKind::Files, content);
+            assert!(insert_item(&pool, &files).await.is_err());
+            assert!(upsert_item(&pool, &files).await.is_err());
+            // 模拟旧版已落库的记录，不能经过当前版本的写入入口。
+            files.kind = ClipboardKind::Text;
             insert_item(&pool, &files).await.unwrap();
+            sqlx::query("UPDATE clipboard_items SET kind = 'files' WHERE id = ?")
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
         }
 
         let q = |group| ClipboardItemQuery {
@@ -1284,11 +1246,37 @@ mod tests {
             .unwrap();
         let mut image_ids = ids(&images);
         image_ids.sort_unstable();
-        assert_eq!(image_ids, ["image", "photo"]);
-        let files = query_items(&pool, &q(ClipboardGroupFilter::Files))
+        assert_eq!(image_ids, ["image"]);
+        for offset in [0, DEFERRED_PAGE_OFFSET] {
+            let query = ClipboardItemQuery {
+                keyword: Some("pics".into()),
+                offset,
+                ..Default::default()
+            };
+            let (rows, total) = query_items_page(&pool, &query).await.unwrap();
+            assert!(rows.is_empty());
+            assert_eq!(total, 0);
+        }
+        assert!(find_item_by_id(&pool, "photo").await.unwrap().is_none());
+        assert!(find_item_for_list_by_id(&pool, "photo")
             .await
-            .unwrap();
-        assert_eq!(files.len(), 3);
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            query_items(&pool, &q(ClipboardGroupFilter::All))
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(clear_items(&pool, true, true).await.unwrap().removed, 1);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM clipboard_items WHERE kind='files'")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            3
+        );
     }
 
     #[tokio::test]
@@ -1574,7 +1562,7 @@ mod tests {
         assert!(toggle_item_pinned(&pool, "a").await.unwrap());
         assert!(toggle_item_pinned(&pool, "b").await.unwrap());
         let pin_orders: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT id, pin_order FROM clipboard_items WHERE is_pinned = 1 ORDER BY pin_order DESC",
+            "SELECT id, pin_order FROM clipboard_items WHERE kind != 'files' AND is_pinned = 1 ORDER BY pin_order DESC",
         )
         .fetch_all(&pool)
         .await
@@ -1602,7 +1590,7 @@ mod tests {
         assert_eq!(ids(&query_items(&pool, &q).await.unwrap()), ["a", "b", "c"]);
         toggle_item_pinned(&pool, "a").await.unwrap();
         assert!(sqlx::query_scalar::<_, Option<i64>>(
-            "SELECT pin_order FROM clipboard_items WHERE id = 'a'"
+            "SELECT pin_order FROM clipboard_items WHERE kind != 'files' AND id = 'a'"
         )
         .fetch_one(&pool)
         .await
@@ -1845,11 +1833,13 @@ mod tests {
     }
 
     async fn last_used_at(pool: &SqlitePool, id: &str) -> chrono::DateTime<Utc> {
-        sqlx::query_scalar("SELECT last_used_at FROM clipboard_items WHERE id = ?")
-            .bind(id)
-            .fetch_one(pool)
-            .await
-            .unwrap()
+        sqlx::query_scalar(
+            "SELECT last_used_at FROM clipboard_items WHERE kind != 'files' AND id = ?",
+        )
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
     }
 
     #[tokio::test]
@@ -1899,27 +1889,6 @@ mod tests {
             Some("deadbeef.png")
         );
         assert!(find_item_by_id(&pool, "img").await.unwrap().is_none());
-    }
-
-    #[tokio::test]
-    async fn missing_file_cleanup_rechecks_protection_after_candidate_scan() {
-        let pool = memory_pool().await;
-        for id in ["missing", "favorite", "pinned"] {
-            let mut item = sample_item(id);
-            item.kind = ClipboardKind::Files;
-            insert_item(&pool, &item).await.unwrap();
-        }
-        let candidates = unprotected_file_items(&pool).await.unwrap();
-        mark_item_favorite(&pool, "favorite").await.unwrap();
-        toggle_item_pinned(&pool, "pinned").await.unwrap();
-
-        let outcome = delete_missing_file_items(&pool, &candidates).await.unwrap();
-
-        assert_eq!(outcome.removed, 1);
-        assert!(find_item_by_id(&pool, "missing").await.unwrap().is_none());
-        for id in ["favorite", "pinned"] {
-            assert!(find_item_by_id(&pool, id).await.unwrap().is_some());
-        }
     }
 
     #[tokio::test]
@@ -2386,7 +2355,7 @@ mod tests {
         assert_fts_state(&pool, "update_item_note clear", &expected).await;
 
         // 当前没有生产路径改写 search_text；直接 SQL 覆盖触发器合约。
-        sqlx::query("UPDATE clipboard_items SET search_text = ? WHERE id = ?")
+        sqlx::query("UPDATE clipboard_items SET search_text = ? WHERE kind != 'files' AND id = ?")
             .bind("zephyr")
             .bind("c")
             .execute(&pool)
@@ -2470,13 +2439,13 @@ mod tests {
         }
         update_item_note(&pool, "a", Some("tundra")).await.unwrap();
         update_item_note(&pool, "b", Some("amber")).await.unwrap();
-        sqlx::query("UPDATE clipboard_items SET use_count = use_count + 1 WHERE id = 'a'")
+        sqlx::query("UPDATE clipboard_items SET use_count = use_count + 1 WHERE kind != 'files' AND id = 'a'")
             .execute(&pool)
             .await
             .unwrap();
         // 旧 schema 还没有 favorite_order；这里必须用旧库可执行的原始 SQL，
         // 而不是调用依赖 0007 列的现行 toggle_item_favorite。
-        sqlx::query("UPDATE clipboard_items SET is_favorite = NOT is_favorite WHERE id = 'b'")
+        sqlx::query("UPDATE clipboard_items SET is_favorite = NOT is_favorite WHERE kind != 'files' AND id = 'b'")
             .execute(&pool)
             .await
             .unwrap();
@@ -2528,7 +2497,7 @@ mod tests {
         expected.insert("tundra", vec![]);
         assert_fts_state(&pool, "upgraded update_item_note clear", &expected).await;
 
-        sqlx::query("UPDATE clipboard_items SET search_text = ? WHERE id = ?")
+        sqlx::query("UPDATE clipboard_items SET search_text = ? WHERE kind != 'files' AND id = ?")
             .bind("zircon")
             .bind("b")
             .execute(&pool)
@@ -2556,7 +2525,7 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("UPDATE clipboard_items SET search_text = ? WHERE id = ?")
+        sqlx::query("UPDATE clipboard_items SET search_text = ? WHERE kind != 'files' AND id = ?")
             .bind("replaced words")
             .bind("a")
             .execute(&pool)

@@ -171,7 +171,11 @@ impl DirectXAtlasTextures {
             width: DevicePixels(16384),
             height: DevicePixels(16384),
         };
-        let size = min_size.min(&MAX_ATLAS_SIZE).max(&DEFAULT_ATLAS_SIZE);
+        // [kwikpaste patch 0017] Smaller initial WARP pages, never clip a larger tile.
+        let page = if crate::software_renderer() {
+            Size { width: DevicePixels(512), height: DevicePixels(512) }
+        } else { DEFAULT_ATLAS_SIZE };
+        let size = min_size.min(&MAX_ATLAS_SIZE).max(&page);
         let pixel_format;
         let bind_flag;
         let bytes_per_pixel;

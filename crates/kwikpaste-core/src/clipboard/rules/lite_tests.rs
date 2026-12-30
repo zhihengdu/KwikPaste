@@ -291,11 +291,13 @@ fn disabled_entries_are_absent_and_only_changed_patterns_are_compiled() {
     ));
     cfg.custom_rules[0].enabled = false;
     cfg.custom_rules[0].pattern = "[".into();
-    assert!(RuleCache::prepare(&cfg, Some(&before)).is_err());
+    validate_rules(&cfg.custom_rules).unwrap();
+    RuleCache::prepare(&cfg, Some(&before)).unwrap();
     cfg.rule_cache = RuleCache::prepare(&cfg, None).unwrap();
     assert_eq!(cfg.compiled_rules().entries.len(), CATALOG.len());
     assert!(!cfg.compiled_rules().matches(RuleAction::Ignore, "abc"));
     cfg.custom_rules[0].enabled = true;
+    assert!(validate_rules(&cfg.custom_rules).is_err());
     assert!(RuleCache::prepare(&cfg, None).is_err());
 }
 
@@ -340,4 +342,36 @@ fn live_update_rejection_restart_and_reset_preserve_history() -> anyhow::Result<
     assert!(core.build_item(&payload)?.is_some());
     block_on(core.shutdown())?;
     Ok(())
+}
+
+/// 隔离测量正则编译和未命中扫描；不依赖真实设置和剪贴板，不在普通测试中施加耗时阈值。
+#[test]
+#[ignore = "manual release profiling"]
+fn profile_lite_rules() {
+    use std::{hint::black_box, time::Instant};
+    for count in [0, 10, 50, 100] {
+        let rules: Vec<_> = (0..count)
+            .map(|i| {
+                let mut entry = rule(&format!(r"ID-{i}-[0-9]+"), RuleAction::Ignore);
+                entry.id = format!("bench-{i}");
+                entry.mode = MatchMode::Regex;
+                entry
+            })
+            .collect();
+        let mut samples = Vec::new();
+        for _ in 0..3 {
+            let start = Instant::now();
+            let compiled = CompiledRules::build(rules.clone(), None).unwrap();
+            let build = start.elapsed();
+            let scan = Instant::now();
+            for _ in 0..10000 {
+                black_box(compiled.matches(
+                    RuleAction::Ignore,
+                    black_box("example clipboard text 12345"),
+                ));
+            }
+            samples.push((build.as_micros(), scan.elapsed().as_nanos() / 10000));
+        }
+        eprintln!("rules={count} (compile_us, miss_ns)={samples:?}");
+    }
 }

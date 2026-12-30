@@ -163,7 +163,11 @@ pub fn apply(cx: &mut App) {
         Theme::Dark => true,
         Theme::Auto => signals.is_some_and(|signals| signals.dark),
     };
-    let effective = resolve(appearance.material, signals.as_ref());
+    let effective = if super::low_resource(cx) {
+        Material::Default
+    } else {
+        resolve(appearance.material, signals.as_ref())
+    };
     let material = WindowMaterial {
         requested: appearance.material,
         effective,

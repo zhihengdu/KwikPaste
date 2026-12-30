@@ -1,7 +1,7 @@
 //! 单条记录的操作：写回剪贴板（复制、粘贴前准备、片段、快速粘贴）、手动读取、收藏置顶备注分组、
 //! 删除与清空、链接与文件定位、图片另存。
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -30,7 +30,6 @@ use crate::events::CoreEvent;
 use crate::i18n::commands::{label, Key};
 use crate::presenter::ClipboardItemView;
 use crate::root::{Core, CoreInner};
-use crate::settings::Content;
 
 /// 复制写回后的结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,23 +140,14 @@ pub(crate) fn should_write_plain_for_copy(
     force_plain || kind == ClipboardKind::Text && copy_plain
 }
 
-/// 计算粘贴写回是否强制走纯文本；文本去格式与文件路径粘贴分别由各自设置控制。
+/// 计算粘贴写回是否强制走纯文本；只对文本应用去格式设置。
 /// 快速粘贴与窗口内默认粘贴用同一套规则。
 pub(crate) fn should_write_plain_for_paste(
     force_plain: bool,
     kind: ClipboardKind,
     paste_plain: bool,
-    paste_files_as_path: bool,
 ) -> bool {
-    force_plain
-        || kind == ClipboardKind::Text && paste_plain
-        || kind == ClipboardKind::Files && paste_files_as_path
-}
-
-/// 默认粘贴时，这份换行分隔的文件列表是否按「粘贴文件为路径」设置写成路径文本。
-/// 全是微信、QQ 聊天里的文件时不写路径：那是聊天软件内部的缓存位置，粘贴出来没有用。
-fn pastes_files_as_path(content: &Content, files: &str) -> bool {
-    content.paste_files_as_path && !files.split('\n').all(clipboard::is_chat_file)
+    force_plain || kind == ClipboardKind::Text && paste_plain
 }
 
 /// 决定一次全局纯文本粘贴要写入的文本；空文本和图片返回 `None`。
@@ -166,15 +156,6 @@ pub fn plain_paste_decision(payload: &ClipboardPayload) -> Option<String> {
     match payload {
         ClipboardPayload::Text(text) if !text.text.trim_end().is_empty() => {
             Some(text.text.trim_end().to_owned())
-        }
-        ClipboardPayload::Files(files) => {
-            let content = files
-                .iter()
-                .filter(|path| !path.is_empty())
-                .cloned()
-                .collect::<Vec<_>>()
-                .join("\n");
-            (!content.is_empty()).then_some(content)
         }
         ClipboardPayload::Text(_) | ClipboardPayload::Image(_) => None,
     }
@@ -205,18 +186,12 @@ fn link_target(item: &ClipboardItem, mailto: bool) -> Option<String> {
     })
 }
 
-/// 在文件管理器中显示的目标：文件记录取第一条路径，文本记录（路径子类型）取 trim 后的原文。
+/// 在文件管理器中显示的目标：仅对路径文本取 trim 后的原文。
 fn reveal_target(item: &ClipboardItem) -> Option<String> {
-    let target = if item.kind == ClipboardKind::Files {
-        item.content
-            .split('\n')
-            .find(|s| !s.is_empty())
-            .unwrap_or("")
-            .to_owned()
-    } else {
-        item.content.trim().to_owned()
-    };
-
+    if item.kind != ClipboardKind::Text {
+        return None;
+    }
+    let target = item.content.trim().to_owned();
     (!target.is_empty()).then_some(target)
 }
 
@@ -315,11 +290,7 @@ async fn merge_selection(
                         .map(|path| path.to_string_lossy().into_owned())
                         .into_iter()
                         .collect::<Vec<_>>(),
-                    _ => content
-                        .split('\n')
-                        .filter(|path| !path.is_empty() && Path::new(path).exists())
-                        .map(str::to_owned)
-                        .collect(),
+                    _ => Vec::new(),
                 })
                 .collect::<Vec<String>>()
         })
@@ -345,14 +316,11 @@ fn write_recognized_text(core: &CoreInner, text: &str) -> Result<()> {
     core.clipboard()?.set_text(text.to_owned())
 }
 
-/// 图片另存与文件粘贴共用的原图校验和路径解析。只复制了一个图片文件的文件记录（列表按图片显示）
-/// 的原图就是那个文件，大图预览、另存和贴到屏幕都用它。
+/// 图片另存与作为文件粘贴只允许应用持有的原图。
 fn original_image_path(core: &CoreInner, item: &ClipboardItem) -> Result<PathBuf> {
     match item.kind {
         ClipboardKind::Image => image_origin_path(&core.images, &item.content),
-        ClipboardKind::Files => crate::presenter::single_image_file(&item.content)
-            .ok_or_else(|| AppError::Clipboard("selected item is not an image".to_owned())),
-        ClipboardKind::Text => Err(AppError::Clipboard(
+        ClipboardKind::Files | ClipboardKind::Text => Err(AppError::Clipboard(
             "selected item is not an image".to_owned(),
         )),
     }
@@ -465,8 +433,8 @@ impl Core {
         &self,
         ids: Vec<String>,
         query: ClipboardItemQuery,
-        plain: bool,
-        pasting: bool,
+        _plain: bool,
+        _pasting: bool,
     ) -> Result<Option<CopyOutcome>> {
         let core = self.clone();
         self.hop(async move {
@@ -479,14 +447,7 @@ impl Core {
             match merged {
                 MergedSelection::Text(text) => write_fragment(&core.0, &text)?,
                 MergedSelection::Files(paths) => {
-                    let text = paths.join("\n");
-                    if items.iter().all(|item| item.kind == ClipboardKind::Files)
-                        && (plain || pasting && pastes_files_as_path(&content, &text))
-                    {
-                        write_fragment(&core.0, &text)?;
-                    } else {
-                        write_file_list(&core.0, paths)?;
-                    }
+                    write_file_list(&core.0, paths)?;
                 }
             }
             for item in items {
@@ -527,12 +488,7 @@ impl Core {
             let pool = core.0.db.pool().await;
             let item = find_required(&pool, &id).await?;
             let content = core.0.settings.snapshot().clipboard.content;
-            let write_plain = should_write_plain_for_paste(
-                plain,
-                item.kind,
-                content.paste_plain,
-                pastes_files_as_path(&content, &item.content),
-            );
+            let write_plain = should_write_plain_for_paste(plain, item.kind, content.paste_plain);
 
             write_item(&core.0, item.clone(), write_plain).await?;
             mark_item_reused_if_enabled(&core.0, &pool, &id, item.kind).await
@@ -659,12 +615,7 @@ impl Core {
             let Some(item) = find_item_by_id(&pool, &id).await? else {
                 return Ok(None);
             };
-            let write_plain = should_write_plain_for_paste(
-                false,
-                item.kind,
-                content.paste_plain,
-                pastes_files_as_path(&content, &item.content),
-            );
+            let write_plain = should_write_plain_for_paste(false, item.kind, content.paste_plain);
 
             write_item(&core.0, item.clone(), write_plain).await?;
             mark_item_reused_if_enabled(&core.0, &pool, &id, item.kind).await?;
@@ -750,11 +701,7 @@ impl Core {
                 return Ok(None);
             };
             write_fragment(&core.0, &text)?;
-            let kind = match payload {
-                ClipboardPayload::Files(_) => ClipboardKind::Files,
-                _ => ClipboardKind::Text,
-            };
-            Ok(Some(guard.into_plain_ticket(kind)))
+            Ok(Some(guard.into_plain_ticket(ClipboardKind::Text)))
         })
         .await
     }
@@ -1064,10 +1011,7 @@ impl Core {
         self.hop(async move {
             let item = find_required(&core.0.db.pool().await, &id).await?;
             let source = original_image_path(&core.0, &item)?;
-            let default_file_name = match (item.kind, source.file_name()) {
-                (ClipboardKind::Files, Some(name)) => name.to_string_lossy().into_owned(),
-                _ => default_saved_image_file_name(&item.created_at, &Local),
-            };
+            let default_file_name = default_saved_image_file_name(&item.created_at, &Local);
             Ok(ImageSave {
                 source,
                 default_file_name,
@@ -1082,7 +1026,7 @@ mod tests {
     use chrono::FixedOffset;
 
     use super::*;
-    use crate::presenter::tests::{image_item, text_item};
+    use crate::presenter::tests::text_item;
 
     #[test]
     fn copy_plain_default_only_affects_text_items() {
@@ -1127,64 +1071,27 @@ mod tests {
         assert!(should_write_plain_for_paste(
             false,
             ClipboardKind::Text,
-            true,
-            false,
-        ));
-        assert!(should_write_plain_for_paste(
-            false,
-            ClipboardKind::Files,
-            false,
-            true,
+            true
         ));
         assert!(!should_write_plain_for_paste(
             false,
-            ClipboardKind::Files,
-            true,
-            false,
+            ClipboardKind::Text,
+            false
         ));
         assert!(!should_write_plain_for_paste(
             false,
             ClipboardKind::Image,
-            true,
-            true,
+            true
         ));
-    }
-
-    #[test]
-    fn force_plain_paste_overrides_item_kind() {
         assert!(should_write_plain_for_paste(
             true,
-            ClipboardKind::Image,
-            false,
-            false,
+            ClipboardKind::Text,
+            false
         ));
     }
 
-    // 快速粘贴与窗口内默认粘贴一致：文本按「粘贴时去除格式」、文件按「粘贴为路径」决定是否写纯文本。
     #[test]
-    fn plain_paste_follows_default_paste_settings() {
-        let mut content = crate::settings::Content::default();
-        let writes_plain = |content: &crate::settings::Content, kind| {
-            should_write_plain_for_paste(
-                false,
-                kind,
-                content.paste_plain,
-                content.paste_files_as_path,
-            )
-        };
-        assert!(!writes_plain(&content, ClipboardKind::Text));
-        assert!(!writes_plain(&content, ClipboardKind::Files));
-
-        content.paste_plain = true;
-        assert!(writes_plain(&content, ClipboardKind::Text));
-        assert!(!writes_plain(&content, ClipboardKind::Image));
-
-        content.paste_files_as_path = true;
-        assert!(writes_plain(&content, ClipboardKind::Files));
-    }
-
-    #[test]
-    fn plain_paste_decision_covers_text_rich_text_files_and_empty_payloads() {
+    fn plain_paste_decision_covers_text_rich_text_and_empty_payloads() {
         use crate::clipboard::{ImagePayload, TextPayload};
 
         let plain = ClipboardPayload::Text(TextPayload {
@@ -1210,11 +1117,6 @@ mod tests {
             assert_eq!(plain_paste_decision(&payload), Some("hello".to_owned()));
         }
 
-        let files = ClipboardPayload::Files(vec!["C:/a.txt".to_owned(), "C:/b.txt".to_owned()]);
-        assert_eq!(
-            plain_paste_decision(&files),
-            Some("C:/a.txt\nC:/b.txt".to_owned())
-        );
         assert_eq!(
             plain_paste_decision(&ClipboardPayload::Text(TextPayload {
                 text: String::new(),
@@ -1278,12 +1180,7 @@ mod tests {
     }
 
     #[test]
-    fn reveal_targets_use_the_first_file_or_the_trimmed_path() {
-        let mut files = image_item();
-        files.kind = ClipboardKind::Files;
-        files.content = "\nC:/a.txt\nC:/b.txt".to_owned();
-        assert_eq!(reveal_target(&files).as_deref(), Some("C:/a.txt"));
-
+    fn reveal_targets_use_trimmed_text() {
         let mut path = text_item(None, false);
         path.content = " C:/Users/demo ".to_owned();
         assert_eq!(reveal_target(&path).as_deref(), Some("C:/Users/demo"));

@@ -137,6 +137,19 @@ async fn handle_selftest(
         }
 
         match arg.as_str() {
+            selftest::PREF_OPEN | selftest::PREF_CLOSE => {
+                let opening = arg == selftest::PREF_OPEN;
+                let result = cx.update(|cx| {
+                    if opening {
+                        crate::preferences::open(cx)
+                    } else {
+                        crate::preferences::view::close_for_probe(cx)
+                    }
+                });
+                if let Err(err) = result {
+                    log::error!("preferences probe failed: {err:#}");
+                }
+            }
             selftest::IME_STATE => probe::ime_state(),
             selftest::IME_NATIVE => probe::set_ime_native_mode(),
             selftest::READ_NOW => read_now(cx).await,

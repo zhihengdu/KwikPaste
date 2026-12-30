@@ -22,12 +22,6 @@ pub struct ClipboardItemView {
     /// 图片记录**已生成**的缩略图绝对路径；还没生成时为 `None`，界面先画同尺寸占位再请求生成。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image_thumbnail_path: Option<String>,
-    /// 文件记录按设置截断后的文件条目。
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub file_entries: Option<Vec<FileEntry>>,
-    /// 文件卡片的渲染模式：单文件且为存在的图片时直接预览图片。
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub files_preview_kind: Option<FilesPreviewKind>,
     /// 右键菜单可用的动作，按建议展示顺序排列。
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub available_actions: Vec<ClipboardAction>,
@@ -52,8 +46,6 @@ impl ClipboardItemView {
             item,
             source_app_icon_path: None,
             image_thumbnail_path: None,
-            file_entries: None,
-            files_preview_kind: None,
             available_actions: Vec::new(),
             color_preview: None,
             display_created_at: String::new(),
@@ -80,8 +72,6 @@ pub enum ClipboardAction {
     Paste,
     /// 文本条目额外提供「粘贴为纯文本」。
     PasteAsPlainText,
-    /// 文件条目额外提供「粘贴为路径」（写回纯文本路径列表）。
-    PasteAsPath,
     /// 复制回剪贴板（恒在）。
     Copy,
     /// 将图片条目另存到本地文件（`kind = image`）。
@@ -92,9 +82,9 @@ pub enum ClipboardAction {
     OpenLink,
     /// 调起邮件客户端（`sub_kind = email`）。
     SendEmail,
-    /// 在 Finder 中显示（macOS，`sub_kind = path` 或 `kind = files`）。
+    /// 在 Finder 中显示（macOS，`sub_kind = path`）。
     RevealInFinder,
-    /// 在资源管理器中显示（Windows，`sub_kind = path` 或 `kind = files`）。
+    /// 在资源管理器中显示（Windows，`sub_kind = path`）。
     RevealInExplorer,
     /// 切换收藏（恒在；界面按 `is_favorite` 切「收藏 / 取消收藏」文案）。
     ToggleFavorite,
@@ -108,31 +98,4 @@ pub enum ClipboardAction {
     Select,
     /// 删除条目（恒在）。
     Delete,
-}
-
-/// 文件记录里的单条文件/目录元信息。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FileEntry {
-    pub path: String,
-    pub name: String,
-    pub is_dir: bool,
-    pub is_image: bool,
-    /// 组装时实时检测：路径是否仍存在于磁盘，界面据此对失效条目划删除线并回退预览。
-    pub exists: bool,
-    /// 文件修改时间（Unix 毫秒）；无法读取时为空，供原文件缩略图识别内容变化。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub modified: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub icon_path: Option<String>,
-}
-
-/// 文件卡片的渲染模式。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum FilesPreviewKind {
-    /// 单文件且为图片，直接渲染图片预览。
-    ImagePreview,
-    /// 多文件或非图片，渲染图标 + 文件名列表。
-    List,
 }

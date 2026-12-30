@@ -233,12 +233,26 @@ fn customized_settings_round_trip_exactly() {
     expected["clipboard"]["capture"]["skipMarked"] = Value::Bool(true);
     expected["clipboard"]["preview"]["gap"] = Value::from(28);
     expected["clipboard"]["window"]["groupBar"] =
-        serde_json::json!(["favorite", "text", "image", "files", "link"]);
+        serde_json::json!(["favorite", "text", "image", "link"]);
     expected["clipboard"]["window"]["groupBarKnowsLink"] = Value::Bool(true);
     expected["clipboard"]["window"]["smoothScroll"] = Value::from("standard");
     expected["appearance"]["preferencesSidebarCollapsed"] = Value::from(false);
     expected["appearance"]["textSize"] = Value::from("standard");
     expected["appearance"]["fontFamily"] = Value::from("");
+    expected["general"]["lowResource"] = Value::Bool(true);
+    expected["clipboard"]["capture"]
+        .as_object_mut()
+        .unwrap()
+        .remove("files");
+    expected["clipboard"]["content"]
+        .as_object_mut()
+        .unwrap()
+        .remove("pasteFilesAsPath");
+    expected["clipboard"]["display"]
+        .as_object_mut()
+        .unwrap()
+        .remove("fileMaxCount");
+    expected["general"]["renderer"] = Value::from("auto");
     expected["general"]["offlineMode"] = Value::from(false);
     expected["general"]["trayIconStyle"] = Value::from("default");
     expected.as_object_mut().unwrap().remove("sync");

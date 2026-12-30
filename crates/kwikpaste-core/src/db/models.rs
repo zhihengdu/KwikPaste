@@ -172,7 +172,6 @@ pub enum ClipboardGroupFilter {
     All,
     Text,
     Image,
-    Files,
     /// 网址文本（`sub_kind = url`）。
     Link,
     Favorite,

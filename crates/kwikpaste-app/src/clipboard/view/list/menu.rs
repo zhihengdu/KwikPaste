@@ -179,7 +179,7 @@ impl ClipboardList {
         match action {
             MenuAction::Paste => self.paste_item(id, false, cx),
             MenuAction::PasteImageAsFile => self.paste_image_file(id, cx),
-            MenuAction::PasteAsPlainText | MenuAction::PasteAsPath => self.paste_item(id, true, cx),
+            MenuAction::PasteAsPlainText => self.paste_item(id, true, cx),
             MenuAction::Copy => self.copy(id, false, None, window, cx),
             MenuAction::ViewImage => self.view_image(id, cx),
             MenuAction::PinToScreen => self.pin_to_screen(&item, cx),

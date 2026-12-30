@@ -38,6 +38,8 @@ pub(crate) use vsync::*;
 pub(crate) use window::*;
 pub(crate) use wrapper::*;
 
+// [kwikpaste patch 0017] Configure before WindowsPlatform::new.
+pub use directx_devices::{RendererMode, configure_renderer, software_renderer};
 pub use platform::WindowsPlatform;
 pub use vsync::vsync_thread_alive; // [kwikpaste patch 0001]
 pub use vsync::simulate_display_sleeping; // [kwikpaste patch 0006]

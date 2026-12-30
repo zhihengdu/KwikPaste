@@ -4275,7 +4275,7 @@ dependencies = [
 
 [[package]]
 name = "kwikpaste-app"
-version = "2.1.3"
+version = "2.1.4"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -4309,7 +4309,7 @@ dependencies = [
 
 [[package]]
 name = "kwikpaste-core"
-version = "2.1.3"
+version = "2.1.4"
 dependencies = [
  "anyhow",
  "argon2",
@@ -4352,7 +4352,7 @@ dependencies = [
 
 [[package]]
 name = "kwikpaste-os"
-version = "2.1.3"
+version = "2.1.4"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -4379,7 +4379,7 @@ dependencies = [
 
 [[package]]
 name = "kwikpaste-setup"
-version = "2.1.3"
+version = "2.1.4"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -4395,7 +4395,7 @@ dependencies = [
 
 [[package]]
 name = "kwikpaste-ui"
-version = "2.1.3"
+version = "2.1.4"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4410,7 +4410,7 @@ dependencies = [
 
 [[package]]
 name = "kwikpaste-updater"
-version = "2.1.3"
+version = "2.1.4"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

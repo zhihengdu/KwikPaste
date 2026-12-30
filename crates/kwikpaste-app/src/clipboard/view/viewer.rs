@@ -57,6 +57,7 @@ pub struct ViewerImage {
 }
 
 struct ViewerWindow {
+    _close: gpui::Subscription,
     handle: AnyWindowHandle,
     view: Entity<ImageViewer>,
 }
@@ -106,14 +107,17 @@ pub fn open(
         });
         view
     })?;
-    cx.set_global(ViewerWindow { handle, view });
     let window_id = handle.window_id();
-    cx.on_window_closed(move |cx, closed_id| {
+    let close = cx.on_window_closed(move |cx, closed_id| {
         if closed_id == window_id {
             let _ = cx.remove_global::<ViewerWindow>();
         }
-    })
-    .detach();
+    });
+    cx.set_global(ViewerWindow {
+        _close: close,
+        handle,
+        view,
+    });
     Ok(())
 }
 

@@ -484,7 +484,7 @@ mod tests {
             r#"{
                 "general": {"autoStart": true, "trayClick": "somewhereNew"},
                 "appearance": {"theme": "dark", "language": "en-US"},
-                "clipboard": {"display": {"textMaxLines": "many", "fileMaxCount": 5}}
+                "clipboard": {"display": {"textMaxLines": "many", "imageMaxHeight": 88}}
             }"#,
         );
 
@@ -499,7 +499,7 @@ mod tests {
             crate::settings::Language::EnUS
         );
         assert_eq!(settings.clipboard.display.text_max_lines, 3);
-        assert_eq!(settings.clipboard.display.file_max_count, 5);
+        assert_eq!(settings.clipboard.display.image_max_height, 88);
         assert_eq!(
             sorted(&report),
             ["clipboard.display.textMaxLines", "general.trayClick"]

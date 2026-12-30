@@ -81,7 +81,7 @@ fn ecopaste_old_backup_always_merges_history() {
         let settings_before = serde_json::to_value(core.settings()).unwrap();
         let sounds_before = fixture.platform.sounds();
         let result = block_on(core.import_history_backup(input(&backup, None), strategy)).unwrap();
-        assert_eq!((result.imported_items, result.skipped_items), (4, 1));
+        assert_eq!((result.imported_items, result.skipped_items), (3, 2));
         assert_eq!(result.strategy, BackupImportStrategy::Merge);
         assert!(!result.imported_settings && !result.requires_restart);
         assert_eq!(
@@ -95,7 +95,7 @@ fn ecopaste_old_backup_always_merges_history() {
         assert_eq!(fixture.platform.sounds(), sounds_before);
 
         let list = block_on(core.list_items(ClipboardItemQuery::default())).unwrap();
-        assert_eq!(list.total, 5);
+        assert_eq!(list.total, 4);
         let items: Vec<_> = list
             .list
             .iter()
@@ -135,11 +135,6 @@ fn ecopaste_old_backup_always_merges_history() {
             png
         );
         assert_eq!((image.width, image.height), (Some(4), Some(6)));
-        let files = items
-            .iter()
-            .find(|item| item.kind == ClipboardKind::Files)
-            .unwrap();
-        assert_eq!(files.content, r"C:\old\document.txt");
 
         // 重复内容不能覆盖用户后来修改的元数据。
         block_on(core.toggle_favorite(&favorite.id)).unwrap();
@@ -155,7 +150,7 @@ fn ecopaste_old_backup_always_merges_history() {
             block_on(core.list_items(ClipboardItemQuery::default()))
                 .unwrap()
                 .total,
-            5
+            4
         );
         block_on(core.shutdown()).unwrap();
     }
@@ -1437,10 +1432,10 @@ fn assert_v1_history(fixture: &Fixture, core: &Core) {
     let image = block_on(core.find_item("v1-image")).unwrap().unwrap();
     assert_eq!(image.content, V1_IMAGE);
     assert!(core.image_origin_path(V1_IMAGE).unwrap().is_file());
-    assert!(block_on(core.find_item("v1-files")).unwrap().is_some());
+    assert!(block_on(core.find_item("v1-files")).unwrap().is_none());
 
     let listed = block_on(core.list_items(ClipboardItemQuery::default())).unwrap();
-    assert_eq!(listed.total, 5);
+    assert_eq!(listed.total, 4);
     let with_app = listed
         .list
         .iter()
@@ -1478,7 +1473,7 @@ fn v1_plain_backup_merges() {
         block_on(core.import_history_backup(input(&backup, None), BackupImportStrategy::Merge))
             .unwrap();
 
-    assert_eq!((result.imported_items, result.skipped_items), (5, 0));
+    assert_eq!((result.imported_items, result.skipped_items), (4, 1));
     assert_v1_history(&fixture, &core);
     block_on(core.shutdown()).unwrap();
 }
@@ -1507,7 +1502,7 @@ fn v1_encrypted_backup_overwrites() {
         block_on(core.list_items(ClipboardItemQuery::default()))
             .unwrap()
             .total,
-        5
+        4
     );
     block_on(core.shutdown()).unwrap();
 }

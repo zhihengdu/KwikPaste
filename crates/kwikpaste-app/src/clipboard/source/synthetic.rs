@@ -12,9 +12,7 @@ use anyhow::Context as _;
 use chrono::{DateTime, Duration, TimeZone as _, Utc};
 use kwikpaste_core::clipboard::{QuickSnippet, SnippetKind};
 
-use crate::clipboard::model::item::{
-    FileRow, FilesPreview, ItemAction, ItemKind, ListItem, SubKind,
-};
+use crate::clipboard::model::item::{ItemAction, ItemKind, ListItem, SubKind};
 
 /// 合成资源的默认目录：`<临时目录>/kwikpaste-native-fixtures`。
 pub fn default_assets_dir() -> PathBuf {
@@ -35,10 +33,7 @@ pub struct SyntheticImage {
 pub struct AssetSet {
     pub root: PathBuf,
     pub images: Vec<SyntheticImage>,
-    /// 原图（单图文件记录直接指向它们）。
-    pub originals: Vec<SyntheticImage>,
     pub app_icons: Vec<Arc<str>>,
-    pub file_icons: Vec<Arc<str>>,
 }
 
 impl AssetSet {
@@ -58,9 +53,7 @@ const SAMPLE_IMAGES: &[(&str, u32, u32)] = &[
 const SAMPLE_ORIGINAL: (&str, u32, u32) = ("sample-photo.png", 1600, 1000);
 
 const IMAGE_COUNT: u64 = 48;
-const ORIGINAL_COUNT: u64 = 4;
 const APP_ICON_COUNT: u64 = 12;
-const FILE_ICON_COUNT: u64 = 8;
 const THUMBNAIL_MAX_EDGE: u32 = 300;
 
 /// 生成（已存在就复用）合成资源。首次在 debug 构建里要几秒，之后直接复用。
@@ -101,21 +94,6 @@ pub fn ensure_assets(root: &Path) -> anyhow::Result<AssetSet> {
     let (file_name, width, height) = SAMPLE_ORIGINAL;
     write_png(&originals_dir.join(file_name), width, height, mix(0x0516))?;
 
-    let mut originals = Vec::new();
-    for index in 0..ORIGINAL_COUNT {
-        let seed = mix(index ^ 0x0516);
-        let (width, height) = (1200 + (seed % 5) as u32 * 120, 800);
-        let file_name = format!("photo-{index}.png");
-        let path = originals_dir.join(&file_name);
-        write_png(&path, width, height, seed)?;
-        originals.push(SyntheticImage {
-            file_name: file_name.into(),
-            width,
-            height,
-            thumbnail: path_text(&path),
-        });
-    }
-
     let mut app_icons = Vec::new();
     for index in 0..APP_ICON_COUNT {
         let path = icons.join(format!("app-{index:02}.png"));
@@ -123,19 +101,10 @@ pub fn ensure_assets(root: &Path) -> anyhow::Result<AssetSet> {
         app_icons.push(path_text(&path));
     }
 
-    let mut file_icons = Vec::new();
-    for index in 0..FILE_ICON_COUNT {
-        let path = icons.join(format!("file-{index:02}.png"));
-        write_png(&path, 40, 40, mix(index ^ 0xF11E))?;
-        file_icons.push(path_text(&path));
-    }
-
     Ok(AssetSet {
         root: root.to_path_buf(),
         images,
-        originals,
         app_icons,
-        file_icons,
     })
 }
 
@@ -314,7 +283,7 @@ pub fn item(assets: &AssetSet, index: usize, options: GenerateOptions) -> ListIt
         70..=72 => (ItemKind::Text, Some(SubKind::Html)),
         73..=74 => (ItemKind::Text, Some(SubKind::Rtf)),
         75..=87 => (ItemKind::Image, None),
-        _ => (ItemKind::Files, None),
+        _ => (ItemKind::Text, None),
     };
     let is_sensitive = kind == ItemKind::Text && sub_kind.is_none() && r3.is_multiple_of(40);
 
@@ -351,12 +320,6 @@ pub fn item(assets: &AssetSet, index: usize, options: GenerateOptions) -> ListIt
             )
         }
         None => (Arc::from(""), None, None, None),
-    };
-
-    let (file_entries, files_preview_kind) = if kind == ItemKind::Files {
-        files(assets, r2, r3)
-    } else {
-        (None, None)
     };
 
     let app = (pinned || !r3.is_multiple_of(23)).then(|| r % APP_NAMES.len() as u64);
@@ -401,8 +364,6 @@ pub fn item(assets: &AssetSet, index: usize, options: GenerateOptions) -> ListIt
         source_app_name: app.and_then(|app| pick(APP_NAMES, app).map(Arc::from)),
         source_app_icon_path: app.and_then(|app| pick(&assets.app_icons, app)),
         image_thumbnail_path: thumbnail,
-        file_entries,
-        files_preview_kind,
         available_actions: actions(kind, sub_kind, is_sensitive),
         color_preview: (sub_kind == Some(SubKind::Color))
             .then(|| summary_color(r2))
@@ -431,53 +392,11 @@ fn paragraph(seed: u64, index: usize) -> String {
     text
 }
 
-fn files(assets: &AssetSet, r2: u64, r3: u64) -> (Option<Vec<FileRow>>, Option<FilesPreview>) {
-    // 约 1/6 的文件记录是单个存在的图片：按图片卡片显示原图。
-    if r3.is_multiple_of(6)
-        && let Some(original) = pick(&assets.originals, r2)
-    {
-        let row = FileRow {
-            path: original.thumbnail.clone(),
-            name: original.file_name.clone(),
-            is_dir: false,
-            is_image: true,
-            exists: true,
-            modified: None,
-            icon_path: pick(&assets.file_icons, r2),
-            width: Some(original.width),
-            height: Some(original.height),
-        };
-        return (Some(vec![row]), Some(FilesPreview::ImagePreview));
-    }
-
-    let count = 1 + (r2 % 3) as usize;
-    let rows = (0..count)
-        .map(|k| {
-            let seed = mix(r2 ^ k as u64);
-            let name = pick(FILE_NAMES, seed).unwrap_or_default();
-            FileRow {
-                path: Arc::from(format!("C:/Users/demo/Desktop/{name}")),
-                name: Arc::from(name),
-                is_dir: name == "安装包",
-                is_image: name.ends_with(".png"),
-                exists: !(seed >> 4).is_multiple_of(7),
-                modified: None,
-                icon_path: pick(&assets.file_icons, seed),
-                width: None,
-                height: None,
-            }
-        })
-        .collect();
-
-    (Some(rows), Some(FilesPreview::List))
-}
-
 /// 与 core `compute_available_actions` 同样的取舍（不含平台差异的细节）。
 fn actions(kind: ItemKind, sub_kind: Option<SubKind>, is_sensitive: bool) -> Vec<ItemAction> {
     let mut actions = vec![ItemAction::Paste];
     match kind {
         ItemKind::Text => actions.push(ItemAction::PasteAsPlainText),
-        ItemKind::Files => actions.push(ItemAction::PasteAsPath),
         ItemKind::Image => {}
     }
     actions.push(ItemAction::Copy);
@@ -491,7 +410,6 @@ fn actions(kind: ItemKind, sub_kind: Option<SubKind>, is_sensitive: bool) -> Vec
         Some(SubKind::Url) => actions.push(ItemAction::OpenLink),
         Some(SubKind::Email) => actions.push(ItemAction::SendEmail),
         Some(SubKind::Path) => actions.push(ItemAction::RevealInExplorer),
-        _ if kind == ItemKind::Files => actions.push(ItemAction::RevealInExplorer),
         _ => {}
     }
     actions.extend([
@@ -519,9 +437,7 @@ mod tests {
                     thumbnail: Arc::from(format!("/fixtures/thumbs/img-{index}.png")),
                 })
                 .collect(),
-            originals: Vec::new(),
             app_icons: vec![Arc::from("/fixtures/icons/app.png")],
-            file_icons: vec![Arc::from("/fixtures/icons/file.png")],
         }
     }
 
@@ -541,7 +457,6 @@ mod tests {
         assert!(has(
             &|item| item.kind == ItemKind::Image && item.image_thumbnail_path.is_none()
         ));
-        assert!(has(&|item| item.kind == ItemKind::Files));
         assert!(has(
             &|item| item.sub_kind == Some(SubKind::Color) && item.color_preview.is_some()
         ));

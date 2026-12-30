@@ -359,9 +359,14 @@ impl ListModel {
         true
     }
 
-    /// 面板隐藏时只留第一页：再显示时会回到顶部，其余行按需重拉（附录 B §5.3 第 8 条“隐藏即释放”）。
-    pub fn release_rows(&mut self) {
-        self.items.retain(|index, _| *index < PAGE_SIZE);
+    /// 标准模式保留首页；低资源模式丢弃所有行，并让尚未完成的分页请求失效。
+    pub fn release_rows(&mut self, low_resource: bool) {
+        if low_resource {
+            self.bump_token();
+            self.items.clear();
+        } else {
+            self.items.retain(|index, _| *index < PAGE_SIZE);
+        }
     }
 
     fn first_page(&mut self) -> FetchRequest {
@@ -505,8 +510,6 @@ mod tests {
             source_app_name: None,
             source_app_icon_path: None,
             image_thumbnail_path: None,
-            file_entries: None,
-            files_preview_kind: None,
             available_actions: Vec::new(),
             color_preview: None,
             quick_snippets: Vec::new(),
@@ -887,8 +890,21 @@ mod tests {
         let request = model.load_range(200..210).expect("needs rows");
         load(&mut model, &ids, 0, &request);
 
-        model.release_rows();
+        model.release_rows(false);
         assert_eq!(model.cached_rows(), 30);
         assert_eq!(model.total(), 500);
+    }
+
+    #[test]
+    fn low_resource_hide_invalidates_pending_pages() {
+        let mut model = ListModel::new();
+        let first = model.reset_and_reload();
+        load(&mut model, &backend(100), 0, &first);
+        let old = model.load_range(75..81).expect("missing pages");
+        model.release_rows(true);
+        assert_eq!(model.cached_rows(), 0);
+        assert!(!model.is_loading());
+        assert!(model.apply(&old, Page::default()).is_none());
+        assert_eq!(model.total(), 100);
     }
 }

@@ -89,8 +89,9 @@ fn read() -> SystemSignals {
 fn apply(signals: SystemSignals, cx: &mut App) {
     let scale = effective_scale(signals.text_scale, text_size_level(cx));
     kwikpaste_ui::theme::set_text_scale(scale as f32, cx);
-    if cx.reduce_motion() != signals.reduce_motion {
-        cx.set_reduce_motion(signals.reduce_motion);
+    let reduced = signals.reduce_motion || super::low_resource(cx);
+    if cx.reduce_motion() != reduced {
+        cx.set_reduce_motion(reduced);
         cx.refresh_windows();
     }
     super::probe::signals(&signals);

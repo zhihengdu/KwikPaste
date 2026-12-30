@@ -24,25 +24,22 @@ pub(super) enum CardSample {
     Meeting,
     Text,
     Image,
-    Files,
     Actions,
 }
 
-pub(super) const SAMPLE_CONTROLS: [(&str, CardSample); 7] = [
+pub(super) const SAMPLE_CONTROLS: [(&str, CardSample); 6] = [
     ("appearance.headerRow", CardSample::Meeting),
     ("actions.visible", CardSample::Actions),
     ("paste.quickSnippets", CardSample::Meeting),
     ("paste.quickSnippetColors", CardSample::Meeting),
     ("appearance.textMaxLines", CardSample::Text),
     ("appearance.imageMaxHeight", CardSample::Image),
-    ("appearance.fileMaxCount", CardSample::Files),
 ];
 
 /// 图片高度由输入事件触发。失焦提交晚于下一行的 Focus，不能覆盖已切换的样本。
 pub(super) fn sample_for_path(path: &str) -> Option<CardSample> {
     match path {
         "clipboard.display.textMaxLines" => Some(CardSample::Text),
-        "clipboard.display.fileMaxCount" => Some(CardSample::Files),
         "clipboard.content.itemActions" => Some(CardSample::Actions),
         "clipboard.display.quickSnippets"
         | "clipboard.display.quickSnippetColors"
@@ -125,7 +122,6 @@ impl Preferences {
             sample: self.card_sample,
             short,
             image_height,
-            file_count: display.file_entry_limit(),
             content: &self.settings.clipboard.content,
             layout: LayoutSpec::from_settings(display),
             split,
@@ -397,7 +393,6 @@ struct Sample<'a> {
     sample: CardSample,
     short: bool,
     image_height: f32,
-    file_count: usize,
     content: &'a kwikpaste_core::settings::Content,
     layout: LayoutSpec,
     split: bool,
@@ -530,7 +525,6 @@ impl Sample<'_> {
         let font = if self.expanded { 14. } else { 13. };
         let heading = match self.sample {
             CardSample::Image => (IconName::GroupImage, t("preferences:livePreview.image")),
-            CardSample::Files => (IconName::GroupFiles, t("preferences:livePreview.folder")),
             _ => (IconName::GroupText, t("preferences:livePreview.notes")),
         };
         let card = div()
@@ -608,34 +602,6 @@ impl Sample<'_> {
                         .child(waves(cx)),
                 )
             }
-            CardSample::Files => div()
-                .flex()
-                .flex_col()
-                .min_w_0()
-                .text_size(unit(font))
-                .line_height(unit(19.))
-                .children((1..=self.file_count).map(|n| {
-                    let name = t(&format!("preferences:livePreview.files.file{n}"));
-                    div()
-                        .flex()
-                        .items_center()
-                        .min_w_0()
-                        .gap(unit(5.))
-                        .child(glyph_icon(
-                            if n == 2 {
-                                IconName::GroupImage
-                            } else {
-                                IconName::GroupText
-                            },
-                            14.,
-                            if n == 2 {
-                                s.kinds.link
-                            } else {
-                                s.text.secondary
-                            },
-                        ))
-                        .child(div().flex_1().min_w_0().truncate().child(name))
-                })),
             CardSample::Actions => {
                 let order = super::normalized_order(
                     &self.content.item_action_order,

@@ -65,7 +65,7 @@ pub async fn list_history_apps(pool: &SqlitePool) -> Result<Vec<ClipboardApp>> {
         "SELECT clipboard_apps.id, clipboard_apps.name, clipboard_apps.icon_file, \
          clipboard_apps.platform, clipboard_apps.created_at, clipboard_apps.updated_at \
          FROM clipboard_apps JOIN (SELECT source_app_id, MAX(created_at) AS last_copied \
-         FROM clipboard_items WHERE source_app_id IS NOT NULL GROUP BY source_app_id) AS used \
+         FROM clipboard_items WHERE kind != 'files' AND source_app_id IS NOT NULL GROUP BY source_app_id) AS used \
          ON used.source_app_id = clipboard_apps.id ORDER BY used.last_copied DESC",
     )
     .fetch_all(pool)

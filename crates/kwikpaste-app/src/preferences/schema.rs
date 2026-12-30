@@ -281,7 +281,7 @@ const DISPLAY_COUNTS: &[u64] = &[1, 2, 3, 4, 5];
 const WINDOW_POSITIONS: &[&str] = &["followCursor", "center", "remember"];
 const SMOOTH_SCROLLS: &[&str] = &["off", "fast", "standard", "slow"];
 const OPEN_RANGES: &[&str] = &["preserve", "all", "favorite"];
-const OPEN_CATEGORIES: &[&str] = &["preserve", "all", "text", "image", "files", "link"];
+const OPEN_CATEGORIES: &[&str] = &["preserve", "all", "text", "image", "link"];
 const HOVER_DELAYS: &[&str] = &["ms300", "ms500", "ms1000"];
 const TEXT_VIEWS: &[&str] = &["plain", "words"];
 /// 预览窗与卡片之间可选的距离（px）。
@@ -411,6 +411,16 @@ fn general_sections(portable: bool) -> Vec<Section> {
     let mut sections = vec![Section {
         id: "startup",
         settings: vec![
+            Setting::new("control.lowResource", Control::Switch)
+                .path("general.lowResource")
+                .keywords(&["memory", "内存", "动画"]),
+            #[cfg(target_os = "windows")]
+            Setting::new(
+                "control.renderer",
+                Control::Select(Options::Values(&["auto", "hardware", "software"])),
+            )
+            .path("general.renderer")
+            .keywords(&["GPU", "WARP", "D3D11"]),
             Setting::new("control.autoStart", Control::Switch)
                 .path("general.autoStart")
                 .keywords(&["startup", "login", "autostart"]),
@@ -763,7 +773,6 @@ fn appearance_sections() -> Vec<Section> {
                         "category",
                         "text",
                         "image",
-                        "files",
                         "order",
                         "分组栏",
                         "快捷入口",
@@ -813,12 +822,6 @@ fn appearance_sections() -> Vec<Section> {
                 )
                 .path("clipboard.display.imageMaxHeight")
                 .keywords(&["density", "image", "height", "thumbnail"]),
-                Setting::new(
-                    "appearance.fileMaxCount",
-                    Control::Segmented(Options::Numbers(DISPLAY_COUNTS)),
-                )
-                .path("clipboard.display.fileMaxCount")
-                .keywords(&["density", "file", "count", "array"]),
             ],
         },
     ]
@@ -940,9 +943,6 @@ fn paste_sections() -> Vec<Section> {
                 Setting::new("paste.plainDefault", Control::Switch)
                     .path("clipboard.content.pastePlain")
                     .keywords(&["plain", "paste", "format"]),
-                Setting::new("paste.fileMode", Control::Switch)
-                    .path("clipboard.content.pasteFilesAsPath")
-                    .keywords(&["file", "path", "paste"]),
                 Setting::new("copy.plainDefault", Control::Switch)
                     .path("clipboard.content.copyPlain")
                     .keywords(&["copy", "plain", "format"]),
@@ -1248,8 +1248,6 @@ fn data_sections() -> Vec<Section> {
                     .keywords(&["database", "sqlite", "local", "cache", "image", "icon"]),
                 Setting::new("localData.cleanCache", Control::Action { danger: false })
                     .keywords(&["cache", "clean", "storage"]),
-                Setting::new("localData.missingFiles", Control::Action { danger: false })
-                    .keywords(&["missing files", "broken links", "失效文件", "清理"]),
             ],
         },
         Section {
@@ -1342,16 +1340,12 @@ mod tests {
             (
                 appearance_sections(),
                 "cards",
-                [
-                    "appearance.textMaxLines",
-                    "appearance.imageMaxHeight",
-                    "appearance.fileMaxCount",
-                ],
+                vec!["appearance.textMaxLines", "appearance.imageMaxHeight"],
             ),
             (
                 shortcut_sections(),
                 "globalShortcuts",
-                [
+                vec![
                     "shortcuts.quickPaste",
                     "shortcuts.quickSwitch",
                     "shortcuts.openPreference",
@@ -1579,7 +1573,7 @@ mod tests {
             sections
                 .iter()
                 .flat_map(|section| &section.settings)
-                .any(|item| item.id == "localData.missingFiles")
+                .any(|item| item.id == "localData.cleanCache")
         );
     }
 

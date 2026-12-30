@@ -25,7 +25,7 @@ use kwikpaste_core::{
 };
 use kwikpaste_ui::{
     Button, Icon, IconName, KpStyled as _, MenuEntry, MenuItem, MenuTrigger, dismiss_menu,
-    theme::{self, TextSize, px_rems, radius, space},
+    theme::{self, TextSize, radius, space},
 };
 
 use super::{
@@ -37,7 +37,7 @@ use crate::{
         model::{
             actions::OpenTarget,
             preview::{
-                ARMORED_PADDING_X, FILE_ROW_HEIGHT, HEADER_HEIGHT, RectF, SNIPPET_CHIP_HEIGHT,
+                ARMORED_PADDING_X, HEADER_HEIGHT, RectF, SNIPPET_CHIP_HEIGHT,
                 SNIPPET_CHIP_PADDING_X, SNIPPET_PART_GAP, SNIPPETS_MAX_HEIGHT, SNIPPETS_PADDING_Y,
                 TEXT_PADDING_X, TEXT_ROW_HEIGHT, WORDS_BAR_HEIGHT, WordSelection, character_count,
                 format_bytes, utf16_range, wheel_zoom,
@@ -45,7 +45,7 @@ use crate::{
         },
         source::{Preview, PreviewPayload, PreviewTextView},
     },
-    i18n::{t, t_args, t_count},
+    i18n::{t, t_count},
     platform::window_drag::WindowDragArea as _,
 };
 
@@ -66,8 +66,6 @@ pub enum PreviewEvent {
     OpenSnippet(Arc<str>, SnippetKind),
     /// 点了链接、邮箱记录的正文：打开链接或写邮件。
     Open(OpenTarget),
-    /// 点了文件记录里的一行：在文件管理器中定位这个文件。
-    Reveal(Arc<str>),
     /// 点了图片：在大图预览窗里看。
     ViewImage,
     /// 在图片上按住 Mod 滚轮：把预览里的图再放大这么多倍（小于 1 是缩小）。
@@ -95,7 +93,6 @@ pub struct PreviewPanel {
     /// 最近画出的图片：放大缩小时新尺寸还在解码，先拉伸它，不闪白。关上预览时随缓存一起放掉。
     shown: Option<(Arc<std::path::Path>, Arc<RenderImage>)>,
     /// 预览文件图标的独立有界缓存；关闭预览时不清空，避免再次打开时闪烁。
-    icons: Entity<KpImageCache>,
     text_scroll: UniformListScrollHandle,
     scroll: ScrollHandle,
 }
@@ -105,9 +102,7 @@ impl EventEmitter<PreviewEvent> for PreviewPanel {}
 impl PreviewPanel {
     fn new(cx: &mut Context<Self>) -> Self {
         let images = cx.new(|_| KpImageCache::new());
-        let icons = cx.new(|_| KpImageCache::with_capacity(128));
         cx.observe(&images, |_, _, cx| cx.notify()).detach();
-        cx.observe(&icons, |_, _, cx| cx.notify()).detach();
 
         Self {
             entrance: Default::default(),
@@ -121,7 +116,6 @@ impl PreviewPanel {
             links: false,
             images,
             shown: None,
-            icons,
             text_scroll: UniformListScrollHandle::new(),
             scroll: ScrollHandle::new(),
         }
@@ -205,32 +199,7 @@ impl PreviewPanel {
         let (title, meta) = match payload {
             None => (t("preview:title.loading"), t("preview:meta.contentViewer")),
             Some(payload) => match payload.kind {
-                // 单个图片文件按图片预览：标题是文件名，类型标签仍是「文件」。
-                ClipboardKind::Files if payload.image_path.is_some() => (
-                    payload.files.first().map_or_else(
-                        || t("preview:title.image"),
-                        |file| SharedString::from(file.name.clone()),
-                    ),
-                    image_meta(payload),
-                ),
-                ClipboardKind::Files => (
-                    t_count(
-                        "preview:title.files",
-                        i64::try_from(payload.total_files).unwrap_or(i64::MAX),
-                        &[],
-                    ),
-                    if payload.files.len() < payload.total_files {
-                        t_args(
-                            "preview:file.shownCount",
-                            &[
-                                ("shown", &payload.files.len().to_string()),
-                                ("total", &payload.total_files.to_string()),
-                            ],
-                        )
-                    } else {
-                        SharedString::default()
-                    },
-                ),
+                ClipboardKind::Files => return div().into_any_element(),
                 ClipboardKind::Image => (t("preview:title.image"), image_meta(payload)),
                 ClipboardKind::Text => {
                     let title = t("preview:title.text");
@@ -352,10 +321,7 @@ impl PreviewPanel {
 
         match payload.kind {
             ClipboardKind::Image => self.image(&preview, window, cx),
-            ClipboardKind::Files if payload.image_path.is_some() => {
-                self.image(&preview, window, cx)
-            }
-            ClipboardKind::Files => self.files(&preview, window, cx),
+            ClipboardKind::Files => div().into_any_element(),
             ClipboardKind::Text => {
                 let text = payload.text.as_deref().unwrap_or_default();
                 if text.is_empty() {
@@ -857,146 +823,6 @@ impl PreviewPanel {
             )
             .into_any_element()
     }
-
-    fn icon(
-        &mut self,
-        path: &str,
-        logical_size: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> ImageState {
-        let physical = (px_rems(logical_size).to_pixels(window.rem_size()).as_f32()
-            * window.scale_factor())
-        .ceil()
-        .max(1.) as u32;
-        let key = ImageKey {
-            modified: None,
-            path: path_of(path),
-            width: physical,
-            height: physical,
-            resize: ResizeMode::Contain,
-        };
-        self.icons
-            .update(cx, |icons, cx| icons.request(key, window, cx))
-    }
-
-    fn files(
-        &mut self,
-        preview: &Preview,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let tokens = theme::semantic(cx);
-        let payload = &preview.payload;
-        if payload.files.is_empty() {
-            return Self::empty("preview:empty.files", cx);
-        }
-
-        let icon_states: Vec<Option<ImageState>> = payload
-            .files
-            .iter()
-            .map(|file| {
-                file.icon_path
-                    .as_deref()
-                    .map(|path| self.icon(path, 24., window, cx))
-            })
-            .collect();
-        let rows = payload
-            .files
-            .iter()
-            .zip(icon_states)
-            .map(|(file, icon_state)| {
-                let size_label = file
-                    .size
-                    .map(|size| SharedString::from(format_bytes(size)))
-                    .or_else(|| file.is_dir.then(|| t("preview:file.folder")))
-                    .unwrap_or_default();
-                let path = if file.exists {
-                    SharedString::from(file.path.clone())
-                } else {
-                    t("preview:file.missingPath")
-                };
-
-                let target: Arc<str> = file.path.as_str().into();
-                let reveal = file.exists.then(|| {
-                    let target = target.clone();
-                    cx.listener(move |_, _, _, cx| cx.emit(PreviewEvent::Reveal(target.clone())))
-                });
-
-                div().px(space((8.) / 4.)).child(
-                    div()
-                        .id(ElementId::Name(target.into()))
-                        .flex()
-                        .min_h(space((FILE_ROW_HEIGHT as f32) / 4.))
-                        .items_center()
-                        .gap(space((8.) / 4.))
-                        .rounded(radius::MD)
-                        .px(space((8.) / 4.))
-                        .py(space(1.))
-                        .when(!file.exists, |row| {
-                            row.opacity(theme::components(cx).preview_file.missing_opacity)
-                        })
-                        .when_some(reveal, |row, reveal| {
-                            row.cursor_pointer()
-                                .hover(|style| style.bg(tokens.fill.subtle))
-                                .on_click(reveal)
-                        })
-                        .child(match (file.icon_path.is_some(), icon_state) {
-                            (true, Some(ImageState::Ready(image))) => {
-                                img(ImageSource::Render(image))
-                                    .flex_none()
-                                    .size(space((24.) / 4.))
-                                    .into_any_element()
-                            }
-                            (true, Some(ImageState::Loading)) => {
-                                div().size(space((24.) / 4.)).flex_none().into_any_element()
-                            }
-                            (true, Some(ImageState::Failed)) | (true, None) => {
-                                div().size(space((24.) / 4.)).flex_none().into_any_element()
-                            }
-                            (false, _) => Icon::new(IconName::Folder)
-                                .size(space((20.) / 4.))
-                                .color(tokens.text.secondary)
-                                .into_any_element(),
-                        })
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .kp_text(TextSize::Xs)
-                                        .when(!file.exists, |name| name.line_through())
-                                        .child(file.name.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .kp_text(TextSize::Xs)
-                                        .text_color(tokens.text.secondary)
-                                        .child(path),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex_none()
-                                .kp_text(TextSize::Xs)
-                                .text_color(tokens.text.muted)
-                                .child(size_label),
-                        ),
-                )
-            });
-
-        div()
-            .id("preview-files")
-            .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .py(space((8.) / 4.))
-            .children(rows)
-            .into_any_element()
-    }
 }
 
 /// 图片预览头部的说明：像素尺寸、大小和「点击或滚轮放大查看」。
@@ -1250,7 +1076,7 @@ fn type_key(kind: ClipboardKind, sub_kind: Option<ClipboardSubKind>) -> &'static
         (Some(ClipboardSubKind::Path), _) => "clipboard:types.path",
         (None, ClipboardKind::Text) => "clipboard:types.text",
         (None, ClipboardKind::Image) => "clipboard:types.image",
-        (None, ClipboardKind::Files) => "clipboard:types.files",
+        (None, ClipboardKind::Files) => "clipboard:types.text",
     }
 }
 

@@ -63,11 +63,6 @@ struct Draft {
     size: Option<i64>,
 }
 
-/// files 列表入库时的 `content`：换行连接的路径串（与去重哈希、FTS 检索单一来源）。
-fn files_to_content(files: &[String]) -> String {
-    files.join("\n")
-}
-
 /// 按采集顺序选择可存储的表示。只借用原文，安全检查和排除规则通过后才复制、分类和计算指纹。
 /// 富文本用 OS 提供的纯文本做规则匹配与搜索，保留原始 HTML/RTF，不解析或截断。
 fn text_representation<'a>(
@@ -198,53 +193,6 @@ pub fn build_item_with_settings(
                 CaptureKind::Rtf => draft_text(&text.text, content, Some(ClipboardSubKind::Rtf)),
                 _ => draft_plain_text(content),
             })
-        }
-        ClipboardPayload::Files(files) => {
-            if !capture.files {
-                return Ok(None);
-            }
-
-            let content = files_to_content(files);
-            if content.trim().is_empty() {
-                None
-            } else {
-                // 记录每个路径的类型：d=directory, f=file
-                let file_types: Vec<&str> = files
-                    .iter()
-                    .map(|p| {
-                        if std::path::Path::new(p).is_dir() {
-                            "d"
-                        } else {
-                            "f"
-                        }
-                    })
-                    .collect();
-                let file_types_str = file_types.join(",");
-
-                // 文件名写入 search_text 供 FTS 命中；列表名由命令层从 content 路径现算，summary 保持为空。
-                let basenames = files
-                    .iter()
-                    .map(|p| {
-                        std::path::Path::new(p)
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or(p.as_str())
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-
-                Some(Draft {
-                    kind: ClipboardKind::Files,
-                    sub_kind: None,
-                    content,
-                    search_text: Some(basenames),
-                    summary: None,
-                    file_types: Some(file_types_str),
-                    width: None,
-                    height: None,
-                    size: None,
-                })
-            }
         }
         ClipboardPayload::Image(image) => {
             if !capture.image {
@@ -378,13 +326,6 @@ mod tests {
         let safe = text_payload("正常正文", None, None);
         assert!(
             !build_item_with_settings(&store, &safe, &capture, &sensitive, false, &rules)
-                .unwrap()
-                .unwrap()
-                .is_sensitive
-        );
-        let files = ClipboardPayload::Files(vec!["ABC-12345".into()]);
-        assert!(
-            !build_item_with_settings(&store, &files, &capture, &sensitive, false, &rules)
                 .unwrap()
                 .unwrap()
                 .is_sensitive
@@ -788,40 +729,6 @@ mod tests {
     }
 
     #[test]
-    fn files_join_with_newline() {
-        let (_d, s) = store();
-        let payload = ClipboardPayload::Files(vec!["/a/b.txt".to_owned(), "/c/d".to_owned()]);
-        let item = build_item(&s, &payload).unwrap().unwrap();
-        assert_eq!(item.kind, ClipboardKind::Files);
-        assert_eq!(item.content, "/a/b.txt\n/c/d");
-        assert_eq!(
-            item.content_hash,
-            content_hash(ClipboardKind::Files, "/a/b.txt\n/c/d")
-        );
-    }
-
-    #[test]
-    fn files_are_not_filtered_by_text_limit() {
-        let (_d, s) = store();
-        let capture = Capture {
-            max_text_mb: 1,
-            ..Capture::default()
-        };
-        let payload = ClipboardPayload::Files(vec!["/a/b.txt".to_owned()]);
-        let item = build_item_with_settings(
-            &s,
-            &payload,
-            &capture,
-            &Sensitive::default(),
-            false,
-            &crate::clipboard::rules::CompiledRules::default(),
-        )
-        .unwrap();
-
-        assert!(item.is_some());
-    }
-
-    #[test]
     fn image_is_stored_and_recorded() {
         let (_d, s) = store();
         let payload = ClipboardPayload::Image(ImagePayload {
@@ -894,26 +801,6 @@ mod tests {
         assert!(!s
             .origin_path(&format!("{}.png", blake3::hash(&bytes).to_hex()))
             .exists());
-    }
-
-    #[test]
-    fn disabled_files_yields_none() {
-        let (_d, s) = store();
-        let capture = Capture {
-            files: false,
-            ..Capture::default()
-        };
-        let payload = ClipboardPayload::Files(vec!["/a/b.txt".to_owned()]);
-        let item = build_item_with_settings(
-            &s,
-            &payload,
-            &capture,
-            &Sensitive::default(),
-            false,
-            &crate::clipboard::rules::CompiledRules::default(),
-        )
-        .unwrap();
-        assert!(item.is_none());
     }
 
     #[test]

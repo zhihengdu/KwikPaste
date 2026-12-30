@@ -21,8 +21,6 @@ pub const LAYOUT: &str = "clipboard.display.layout";
 pub const DENSITY: &str = "clipboard.display.density";
 /// 自定义疏密下的各项尺寸（`Display::custom_layout`）。
 pub const CUSTOM_LAYOUT: &str = "clipboard.display.customLayout";
-/// 文件记录最多显示的条目数（`Display::file_max_count`）。
-pub const FILE_MAX_COUNT: &str = "clipboard.display.fileMaxCount";
 /// 文本记录下方的快捷信息（`Display::quick_snippets`）。
 pub const QUICK_SNIPPETS: &str = "clipboard.display.quickSnippets";
 /// 快捷信息及预览文字按类型着色（`Display::quick_snippet_colors`）。
@@ -35,14 +33,13 @@ pub const AUTO_PASTE: &str = "clipboard.content.autoPaste";
 pub const SORT: &str = "clipboard.content.sort";
 
 /// 改了就要重新排版列表的设置。
-pub const LIST_LAYOUT: [&str; 8] = [
+pub const LIST_LAYOUT: [&str; 7] = [
     LAYOUT,
     TEXT_MAX_LINES,
     IMAGE_MAX_HEIGHT,
     LIST_STYLE,
     DENSITY,
     CUSTOM_LAYOUT,
-    FILE_MAX_COUNT,
     QUICK_SNIPPETS,
 ];
 
@@ -53,7 +50,7 @@ mod tests {
     use super::*;
     use crate::settings::{Settings, SettingsDelta};
 
-    const ALL: [&str; 12] = [
+    const ALL: [&str; 11] = [
         CUSTOM_RULES,
         LAYOUT,
         TEXT_MAX_LINES,
@@ -61,7 +58,6 @@ mod tests {
         LIST_STYLE,
         DENSITY,
         CUSTOM_LAYOUT,
-        FILE_MAX_COUNT,
         QUICK_SNIPPETS,
         SCROLL_TO_TOP_ON_OPEN,
         AUTO_PASTE,

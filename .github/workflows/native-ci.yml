@@ -8,7 +8,7 @@ name: Native CI
 #               os 的应用包扫描、NSSound 解码提示音和更新器的换包代码只在 macOS 上编译，本机没有 Mac。
 #   build  4 个发布目标的 release 构建，配置与以后发布一致（Windows 静态 CRT，macOS 最低 10.15）。
 #   smoke  在 4 个目标上真正启动应用：`--selftest-smoke` 打开窗口、几秒后正常退出，看退出码。
-#          GitHub 的 Windows 机器没有显卡，走的是 WARP 软件渲染；macOS Intel 在 Apple Silicon 上经 Rosetta 运行。
+#          Windows 另测强制 WARP 与模拟无硬件的自动回退；macOS Intel 在 Apple Silicon 上经 Rosetta 运行。
 #          Windows x64 另跑 tools/platform-probes/panel-invariants.ps1：面板窗口样式、MA_NOACTIVATE、
 #          显示位置、最小尺寸、不抢前台。它不注入键鼠，只要有桌面会话。
 #   installer-size  用 build 的 Windows exe 按发布流水线的方式打安装包（不签名、不上传），按 MiB 报体积：
@@ -395,6 +395,22 @@ jobs:
             throw "KwikPaste exited with $($process.ExitCode)."
           }
           'KwikPaste started and exited cleanly.'
+
+      - name: Verify explicit WARP and automatic fallback
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:KWIKPASTE_SELFTEST = '1'
+          foreach ($mode in 'software', 'auto') {
+            $flags = @('--selftest-smoke', '--selftest-expect-warp', "--renderer=$mode")
+            if ($mode -eq 'auto') { $flags += '--selftest-no-hardware' }
+            $app = Start-Process ./KwikPaste.exe -ArgumentList $flags -PassThru -RedirectStandardError "warp-$mode.log"
+            if (-not $app.WaitForExit(60000)) { $app.Kill(); throw "WARP $mode timed out" }
+            if ($app.ExitCode -ne 0) {
+              Get-Content "warp-$mode.log" -Tail 80
+              throw "WARP $mode exited with $($app.ExitCode)"
+            }
+          }
 
       - name: Checkout probe scripts
         if: matrix.target == 'x86_64-pc-windows-msvc'

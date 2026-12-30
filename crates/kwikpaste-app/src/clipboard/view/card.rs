@@ -28,7 +28,7 @@ use kwikpaste_ui::{
 use super::effects::Effects;
 use crate::{
     clipboard::model::{
-        item::{FileRow, FilesPreview, ItemKind, ListItem, SubKind, TypeKey},
+        item::{ItemKind, ListItem, SubKind, TypeKey},
         layout::{ImageBox, LayoutSpec, predict_image_box},
         time_label::time_label,
     },
@@ -71,8 +71,6 @@ pub struct CardState {
     pub image: Option<Visual>,
     /// 来源应用图标；有路径时由列表里的独立图标缓存提供。
     pub app_icon: Option<Visual>,
-    /// 文件行图标，顺序与 `ListItem::file_rows()` 相同。
-    pub file_icons: Vec<Option<Visual>>,
     /// 指针在卡片上：有备注且开了“悬停显示原文”时显示原文。
     pub show_original: bool,
     /// 按住修饰键时来源图标上的数字角标（1–9、0）。
@@ -393,7 +391,7 @@ pub fn placeholder(env: &CardEnv) -> AnyElement {
         .into_any_element()
 }
 
-/// 卡片要显示的图片：缩略图（图片记录）或单图文件记录的原图；返回（路径，显示框）。
+/// 卡片要显示的图片：已收录图片的缩略图；返回（路径，显示框）。
 pub fn image_target(item: &ListItem, layout: &LayoutSpec) -> Option<ImageTarget> {
     match item.kind {
         ItemKind::Image => Some(ImageTarget {
@@ -404,15 +402,6 @@ pub fn image_target(item: &ListItem, layout: &LayoutSpec) -> Option<ImageTarget>
                 predict_image_box(item.width, item.height, layout.image_max_height)
             }),
         }),
-        ItemKind::Files if item.files_preview_kind == Some(FilesPreview::ImagePreview) => {
-            let row = item.file_rows().first()?;
-            Some(ImageTarget {
-                path: Some(row.path.clone()),
-                modified: row.modified,
-                file_name: None,
-                display: predict_image_box(row.width, row.height, layout.image_max_height),
-            })
-        }
         _ => None,
     }
 }
@@ -543,7 +532,6 @@ fn type_label(key: TypeKey) -> SharedString {
         TypeKey::Color => t("clipboard:types.color"),
         TypeKey::Path => t("clipboard:types.path"),
         TypeKey::Image => t("clipboard:types.image"),
-        TypeKey::Files => t("clipboard:types.files"),
     }
 }
 
@@ -554,7 +542,6 @@ pub fn accessibility_name(item: &ListItem, now: &DateTime<Local>) -> SharedStrin
         .as_deref()
         .or_else(|| match item.kind {
             ItemKind::Image => Some(&*item.content),
-            ItemKind::Files => item.file_rows().first().map(|row| &*row.name),
             ItemKind::Text => None,
         })
         .and_then(|value| value.lines().next())
@@ -624,10 +611,6 @@ fn content(env: &CardEnv, item: &ListItem, index: usize, state: &mut CardState) 
     match item.kind {
         ItemKind::Text => text_body(env, item, state.on_link.take()),
         ItemKind::Image => image_body(env, item, index, state.image.take(), state.effects.image),
-        ItemKind::Files if item.files_preview_kind == Some(FilesPreview::ImagePreview) => {
-            image_body(env, item, index, state.image.take(), state.effects.image)
-        }
-        ItemKind::Files => files_body(env, item.file_rows(), &state.file_icons),
     }
 }
 
@@ -824,47 +807,6 @@ fn image_body(
     }
 }
 
-fn files_body(env: &CardEnv, rows: &[FileRow], file_icons: &[Option<Visual>]) -> AnyElement {
-    let tokens = env.tokens;
-
-    div()
-        .flex()
-        .flex_col()
-        .gap(space(1.))
-        .kp_text(TextSize::Sm)
-        .children(rows.iter().enumerate().map(|(index, row)| {
-            let icon_state = file_icons.get(index).and_then(Option::clone);
-            div()
-                .flex()
-                .items_center()
-                .gap(space(1.))
-                .min_w_0()
-                .children(row.icon_path.as_ref().map(|_| {
-                    match icon_state {
-                        Some(Visual::Ready(image)) => img(ImageSource::Render(image))
-                            .size(space((20.) / 4.))
-                            .flex_none()
-                            .into_any_element(),
-                        Some(Visual::Loading) | Some(Visual::Failed) | None => {
-                            div().size(space((20.) / 4.)).flex_none().into_any_element()
-                        }
-                    }
-                }))
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .when(!row.exists, |name| {
-                            name.line_through()
-                                .text_decoration_color(tokens.text.primary)
-                        })
-                        .child(shared(&row.name)),
-                )
-        }))
-        .into_any_element()
-}
-
-/// 卡片下方的快捷信息：一行放得下的片段，放不下的整个隐藏（1.x `QuickSnippets`）。
 /// `links` 时链接、邮箱显示成链接，点了打开。
 fn snippets(
     env: &CardEnv,

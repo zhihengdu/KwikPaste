@@ -462,6 +462,8 @@ fn show(parts: &Parts, trigger: Trigger, cx: &mut AsyncApp) {
         .inspect_err(|err| log::error!("panel placement failed, showing in place: {err:#}"))
         .ok();
 
+    // refresh 可能在 update 退出时同步渲染；先订阅，避免漏掉唯一的首帧。
+    let first_frame = arm_first_frame();
     let prepared = cx.update(|cx| {
         parts.events.update(cx, |_, cx| cx.emit(PanelEvent::Shown));
         parts.window.update(cx, |_, window, cx| {
@@ -476,7 +478,6 @@ fn show(parts: &Parts, trigger: Trigger, cx: &mut AsyncApp) {
         log::error!("panel could not prepare its first frame: {err:#}");
     }
 
-    let first_frame = arm_first_frame();
     let show_started = clock::now_ticks();
     native.show();
     if crate::selftest::enabled(crate::selftest::PANEL_INVARIANTS)

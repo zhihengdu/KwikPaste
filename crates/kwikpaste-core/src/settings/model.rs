@@ -27,6 +27,9 @@ pub struct Settings {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct General {
+    /// Lite 旧配置缺失时采用低资源模式；不覆盖用户原有材质或动画偏好。
+    pub low_resource: bool,
+    pub renderer: Renderer,
     /// 开机自启。完整设置首次启动即落盘，默认值只影响新装与恢复默认。
     pub auto_start: bool,
     /// Windows：以管理员身份运行（记的是意图）。默认值同样只影响新装与恢复默认：装在 Program Files 里才默认开，
@@ -54,9 +57,20 @@ fn in_program_files() -> bool {
         .is_some_and(|(dir, exe)| exe.starts_with(dir))
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Renderer {
+    #[default]
+    Auto,
+    Hardware,
+    Software,
+}
+
 impl Default for General {
     fn default() -> Self {
         Self {
+            low_resource: true,
+            renderer: Renderer::Auto,
             auto_start: true,
             run_as_admin: in_program_files(),
             tray_icon: true,
@@ -421,7 +435,6 @@ pub struct Capture {
     pub html: bool,
     pub rtf: bool,
     pub image: bool,
-    pub files: bool,
     /// 文本最大收录大小，单位 MB。`0` = 不限制。
     pub max_text_mb: u32,
     /// 图片最大收录大小，单位 MB。`0` = 不限制。
@@ -443,7 +456,6 @@ impl Default for Capture {
             html: true,
             rtf: true,
             image: true,
-            files: true,
             max_text_mb: 4,
             max_image_mb: 100,
             order: CaptureKind::default_order(),
@@ -474,7 +486,7 @@ impl Capture {
             .copied()
             .chain(CaptureKind::default_order())
         {
-            if !order.contains(&kind) {
+            if kind != CaptureKind::Files && !order.contains(&kind) {
                 order.push(kind);
             }
         }
@@ -489,7 +501,7 @@ impl Capture {
             CaptureKind::Html => self.html,
             CaptureKind::Rtf => self.rtf,
             CaptureKind::Image => self.image,
-            CaptureKind::Files => self.files,
+            CaptureKind::Files => false,
         }
     }
 }
@@ -516,7 +528,7 @@ pub enum CaptureKind {
 impl CaptureKind {
     /// 默认顺序保持历史硬编码语义：文件 > 图片 > HTML > RTF > 纯文本。
     pub fn default_order() -> Vec<Self> {
-        vec![Self::Files, Self::Image, Self::Html, Self::Rtf, Self::Text]
+        vec![Self::Image, Self::Html, Self::Rtf, Self::Text]
     }
 }
 
@@ -604,8 +616,6 @@ pub struct Content {
     pub copy_then_hide_window: bool,
     /// 粘贴时去除格式。
     pub paste_plain: bool,
-    /// 粘贴文件记录时，默认写入路径文本而不是文件本身。
-    pub paste_files_as_path: bool,
     /// 鼠标悬停时显示原始内容预览（HTML/RTF 渲染前的原文）。
     pub show_original_preview: bool,
     /// 删除普通条目前是否需要二次确认；收藏 / 置顶条目由各自确认开关单独控制。
@@ -641,7 +651,6 @@ impl Default for Content {
             copy_plain: false,
             copy_then_hide_window: false,
             paste_plain: false,
-            paste_files_as_path: false,
             show_original_preview: true,
             delete_confirm: true,
             delete_favorite_items: false,
@@ -690,8 +699,6 @@ pub struct Display {
     pub text_max_lines: u8,
     /// 图片缩略图显示高度，单位 px。
     pub image_max_height: u16,
-    /// 文件列表最多返回并显示的条目数。
-    pub file_max_count: u8,
     /// 文本记录下方列出识别到的编号、数字、链接等快捷信息，点击单独粘贴。
     /// 旧配置没有这个字段，按默认开启读取。
     pub quick_snippets: bool,
@@ -711,7 +718,6 @@ impl Default for Display {
             layout: ListLayout::Single,
             text_max_lines: 3,
             image_max_height: 64,
-            file_max_count: 3,
             quick_snippets: true,
             quick_snippet_colors: true,
             list_style: ListStyle::Card,
@@ -770,13 +776,6 @@ impl Default for CustomListLayout {
             item_gap: 8,
             padding_y: 6,
         }
-    }
-}
-
-impl Display {
-    /// 返回主列表文件条目上限，并夹在 UI 支持的范围内控制 IPC 与 icon 抽取成本。
-    pub fn file_entry_limit(self) -> usize {
-        usize::from(self.file_max_count.clamp(1, 5))
     }
 }
 
@@ -1052,12 +1051,18 @@ impl Window {
     /// 2.0.9 保存的分组栏还没有「链接」：列表仍是当时的默认时补到末尾，改过的留给用户在外观页勾选。
     /// 只补这一次，之后用户隐藏链接不会再补回来。
     pub(crate) fn add_link_to_released_group_bar(&mut self) {
+        if self.select_category_on_open == WindowOpenCategorySelection::Files {
+            self.select_category_on_open = WindowOpenCategorySelection::All;
+        }
+        // 兼容已发布的枚举值，移除文件按钮时不重置其余自定义顺序。
+        self.group_bar
+            .retain(|entry| *entry != GroupBarEntry::Files);
         if self.group_bar_knows_link {
             return;
         }
 
-        use GroupBarEntry::{Favorite, Files, Image, Link, Text};
-        if self.group_bar == [Favorite, Text, Image, Files] {
+        use GroupBarEntry::{Favorite, Image, Link, Text};
+        if self.group_bar == [Favorite, Text, Image] {
             self.group_bar.push(Link);
         }
         self.group_bar_knows_link = true;
@@ -1110,13 +1115,7 @@ pub enum GroupBarEntry {
 
 impl GroupBarEntry {
     /// 默认顺序。
-    pub const ALL: [Self; 5] = [
-        Self::Favorite,
-        Self::Text,
-        Self::Image,
-        Self::Files,
-        Self::Link,
-    ];
+    pub const ALL: [Self; 4] = [Self::Favorite, Self::Text, Self::Image, Self::Link];
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]

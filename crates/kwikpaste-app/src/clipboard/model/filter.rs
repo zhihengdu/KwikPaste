@@ -31,7 +31,6 @@ impl Range {
 pub enum Category {
     Text,
     Image,
-    Files,
     Link,
 }
 
@@ -41,7 +40,6 @@ impl Category {
         match self {
             Self::Text | Self::Link => ItemKind::Text,
             Self::Image => ItemKind::Image,
-            Self::Files => ItemKind::Files,
         }
     }
 
@@ -62,7 +60,7 @@ pub fn entry_category(entry: GroupBarEntry) -> Option<Category> {
         GroupBarEntry::Favorite => None,
         GroupBarEntry::Text => Some(Category::Text),
         GroupBarEntry::Image => Some(Category::Image),
-        GroupBarEntry::Files => Some(Category::Files),
+        GroupBarEntry::Files => None,
         GroupBarEntry::Link => Some(Category::Link),
     }
 }
@@ -254,8 +252,6 @@ impl ListFilter {
         match (self.category, kind) {
             (None, _) => true,
             (Some(_), None) => false,
-            // 单个图片文件的记录属于「图片」分组，文本是不是链接也不知道：这里只知道类型，宁可多刷新一次。
-            (Some(Category::Image), Some(ItemKind::Files)) => true,
             (Some(category), Some(kind)) => category.kind() == kind,
         }
     }
@@ -286,9 +282,7 @@ impl ListFilter {
 
         let keyword = self.keyword.to_lowercase();
         let contains = |text: &str| text.to_lowercase().contains(&keyword);
-        item.summary.as_deref().is_some_and(contains)
-            || item.note.as_deref().is_some_and(contains)
-            || item.file_rows().iter().any(|row| contains(&row.name))
+        item.summary.as_deref().is_some_and(contains) || item.note.as_deref().is_some_and(contains)
     }
 
     /// ←/→：在分组栏显示的分类里循环；还没选分类时从方向对应的一端进入（1.x
@@ -365,7 +359,7 @@ mod tests {
             category: Some(Category::Image),
             ..ListFilter::default()
         };
-        assert_eq!(image.adjacent_category(true, &all), Some(Category::Files));
+        assert_eq!(image.adjacent_category(true, &all), Some(Category::Link));
         assert_eq!(image.adjacent_category(false, &all), Some(Category::Text));
 
         let link = ListFilter {
@@ -379,10 +373,10 @@ mod tests {
         );
 
         let files = ListFilter {
-            category: Some(Category::Files),
+            category: Some(Category::Image),
             ..ListFilter::default()
         };
-        let reordered = bar_categories(&[GroupBarEntry::Files, GroupBarEntry::Text]);
+        let reordered = bar_categories(&[GroupBarEntry::Image, GroupBarEntry::Text]);
         assert_eq!(
             files.adjacent_category(true, &reordered),
             Some(Category::Text)
@@ -440,17 +434,13 @@ mod tests {
             ..ListFilter::default()
         };
         assert!(text.may_include(Some(ItemKind::Text), None));
-        assert!(!text.may_include(Some(ItemKind::Files), None));
+        assert!(!text.may_include(Some(ItemKind::Image), None));
         assert!(!text.may_include(None, None));
 
         let image = ListFilter {
             category: Some(Category::Image),
             ..ListFilter::default()
         };
-        assert!(
-            image.may_include(Some(ItemKind::Files), None),
-            "image files"
-        );
         assert!(!image.may_include(Some(ItemKind::Text), None));
 
         let link = ListFilter {

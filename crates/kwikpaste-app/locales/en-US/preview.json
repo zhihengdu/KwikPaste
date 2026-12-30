@@ -1,14 +1,8 @@
 {
   "empty": {
     "content": "No preview content",
-    "files": "No file paths",
     "imageMissing": "Image file does not exist",
     "text": "Empty text"
-  },
-  "file": {
-    "folder": "Folder",
-    "missingPath": "Path unavailable",
-    "shownCount": "Showing first {{shown}} of {{total}} items"
   },
   "image": {
     "alt": "Clipboard image preview",
@@ -35,7 +29,6 @@
     }
   },
   "title": {
-    "files": "{{count}} items",
     "image": "Image preview",
     "loading": "Loading",
     "text": "Text preview"

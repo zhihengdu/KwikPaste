@@ -19,7 +19,6 @@ use super::layout::ImageBox;
 pub enum ItemKind {
     Text,
     Image,
-    Files,
 }
 
 /// 文本记录的子类型（core `ClipboardSubKind`）。
@@ -34,23 +33,12 @@ pub enum SubKind {
     Path,
 }
 
-/// 文件卡片的渲染方式（core `FilesPreviewKind`）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum FilesPreview {
-    /// 单个仍存在的图片文件：按图片卡片显示。
-    ImagePreview,
-    /// 图标加文件名列表。
-    List,
-}
-
 /// 列表和右键菜单可用的动作（core `ClipboardAction`）。core 新增的动作在旧版 UI 里落到 `Unknown`。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ItemAction {
     Paste,
     PasteAsPlainText,
-    PasteAsPath,
     Copy,
     SaveImage,
     SplitWords,
@@ -66,33 +54,6 @@ pub enum ItemAction {
     Delete,
     #[serde(other)]
     Unknown,
-}
-
-/// 文件卡片里的一行（core `FileEntry`）。
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FileRow {
-    pub path: Arc<str>,
-    pub name: Arc<str>,
-    #[serde(default)]
-    pub is_dir: bool,
-    #[serde(default)]
-    pub is_image: bool,
-    /// 路径是否仍在磁盘上；不在时文件名划删除线。
-    #[serde(default = "default_true")]
-    pub exists: bool,
-    /// 文件修改时间（Unix 毫秒）；未知时不参与原文件缩略图的版本区分。
-    #[serde(default)]
-    pub modified: Option<i64>,
-    /// 文件类型图标（PNG 绝对路径）。
-    #[serde(default)]
-    pub icon_path: Option<Arc<str>>,
-    /// 单图预览时图片的像素尺寸。今天的 `FileEntry` 没有这两个字段，需要 core S1 补上（见报告）；
-    /// 缺省时按方形预测占位尺寸。
-    #[serde(default)]
-    pub width: Option<u32>,
-    #[serde(default)]
-    pub height: Option<u32>,
 }
 
 /// 列表里的一条记录。
@@ -134,10 +95,6 @@ pub struct ListItem {
     #[serde(default)]
     pub image_thumbnail_path: Option<Arc<str>>,
     #[serde(default)]
-    pub file_entries: Option<Vec<FileRow>>,
-    #[serde(default)]
-    pub files_preview_kind: Option<FilesPreview>,
-    #[serde(default)]
     pub available_actions: Vec<ItemAction>,
     /// core 校验过的 CSS 颜色串（颜色子类型才有；脱敏时为空）。
     #[serde(default)]
@@ -148,10 +105,6 @@ pub struct ListItem {
     /// 夹具没有它，视图按同一公式自己预测（[`super::layout::predict_image_box`]）。
     #[serde(skip)]
     pub image_display: Option<ImageBox>,
-}
-
-fn default_true() -> bool {
-    true
 }
 
 impl ListItem {
@@ -183,7 +136,6 @@ impl ListItem {
             (Some(SubKind::Path), _) => TypeKey::Path,
             (None, ItemKind::Text) => TypeKey::Text,
             (None, ItemKind::Image) => TypeKey::Image,
-            (None, ItemKind::Files) => TypeKey::Files,
         }
     }
 
@@ -192,15 +144,10 @@ impl ListItem {
         self.is_sensitive && self.kind == ItemKind::Text
     }
 
-    pub fn file_rows(&self) -> &[FileRow] {
-        self.file_entries.as_deref().unwrap_or_default()
-    }
-
-    /// 能在大图预览窗里看：图片记录，以及按图片卡片显示的单个图片文件。
+    /// 能在大图预览窗里看：图片记录。
     pub fn views_as_image(&self) -> bool {
         match self.kind {
             ItemKind::Image => true,
-            ItemKind::Files => self.files_preview_kind == Some(FilesPreview::ImagePreview),
             ItemKind::Text => false,
         }
     }
@@ -235,7 +182,6 @@ pub enum TypeKey {
     Color,
     Path,
     Image,
-    Files,
 }
 
 #[cfg(test)]
@@ -266,7 +212,6 @@ mod tests {
             item.quick_snippets[0].kind,
             kwikpaste_core::clipboard::SnippetKind::Link
         );
-        assert!(item.file_rows().is_empty());
     }
 
     #[test]

@@ -34,9 +34,7 @@ pub fn write_to_clipboard(
     match item.kind {
         ClipboardKind::Text => write_text(backend, guard, item, plain)?,
         ClipboardKind::Image => write_image(backend, store, guard, item)?,
-        // files + plain：把路径列表当文本写回，供「粘贴为路径」使用。
-        ClipboardKind::Files if plain => write_files_as_text(backend, guard, item)?,
-        ClipboardKind::Files => write_files(backend, guard, item)?,
+        ClipboardKind::Files => return Err(AppError::Clipboard("unsupported legacy kind".into())),
     }
     Ok(())
 }
@@ -123,40 +121,6 @@ fn write_image(
 
     guard.suppress(item.content_hash.clone());
     backend.set_png_with_formats(bytes, formats)
-}
-
-fn write_files(
-    backend: &dyn ClipboardBackend,
-    guard: &WritebackGuard,
-    item: &ClipboardItem,
-) -> Result<()> {
-    let paths: Vec<String> = item
-        .content
-        .split('\n')
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .collect();
-    if paths.is_empty() {
-        return Err(AppError::Clipboard("no files to write".to_owned()));
-    }
-
-    guard.suppress(item.content_hash.clone());
-    backend.set_files(paths)?;
-    Ok(())
-}
-
-/// 把 files 条目的路径列表当文本写回（换行分隔，多文件按行展开）。
-/// 与 `write_files` 共用 `content_hash` 抑制——OS 监听不会拿到与原文本完全一致的回环。
-fn write_files_as_text(
-    backend: &dyn ClipboardBackend,
-    guard: &WritebackGuard,
-    item: &ClipboardItem,
-) -> Result<()> {
-    let text = item.content.clone();
-
-    guard.suppress(content_hash(ClipboardKind::Text, text.trim()));
-    backend.set_text(text)?;
-    Ok(())
 }
 
 #[cfg(test)]
@@ -359,34 +323,6 @@ mod tests {
         let read_item = read_back(&clipboard, &store);
         assert!(guard.should_skip(&read_item.content_hash));
         assert!(!guard.should_skip(&content_hash(ClipboardKind::Text, "Hello World")));
-    }
-
-    #[test]
-    fn files_are_written_as_files_or_as_path_text() {
-        let (_dir, store) = temp_store();
-        let guard = WritebackGuard::new();
-        let clipboard = MemoryClipboard::new();
-        let mut item = text_item("", None, None);
-        item.kind = ClipboardKind::Files;
-        item.content = "C:/a.txt\nC:/b".to_owned();
-        item.content_hash = content_hash(ClipboardKind::Files, &item.content);
-
-        write_to_clipboard(&clipboard, &store, &guard, &item, false).unwrap();
-        assert_eq!(
-            clipboard.snapshot().files,
-            Some(vec!["C:/a.txt".to_owned(), "C:/b".to_owned()])
-        );
-        assert!(guard.should_skip(&item.content_hash));
-
-        write_to_clipboard(&clipboard, &store, &guard, &item, true).unwrap();
-        assert_eq!(
-            clipboard.snapshot(),
-            MemoryState {
-                text: Some("C:/a.txt\nC:/b".to_owned()),
-                ..MemoryState::default()
-            }
-        );
-        assert!(guard.should_skip(&content_hash(ClipboardKind::Text, "C:/a.txt\nC:/b")));
     }
 
     #[test]

@@ -525,7 +525,6 @@ impl Preferences {
             let result: Result<Option<Toast>, SharedString> = async {
                 let label = match id {
                     "localData.cleanCache" => "commands:labels.cleanCache",
-                    "localData.missingFiles" => "preferences:maintenance.remove",
                     _ => "commands:labels.runHistoryCleanup",
                 };
                 let fail = |error| error_label(label, error);
@@ -540,41 +539,6 @@ impl Preferences {
                             "preferences:maintenance.cacheDone",
                             report.removed_files as i64,
                             &[("size", &text::format_bytes(bytes))],
-                        ))))
-                    }
-                    "localData.missingFiles" => {
-                        let preview = core.preview_missing_files().await.map_err(fail)?;
-                        if preview.count() == 0 {
-                            return Ok(Some(empty_toast()));
-                        }
-                        let Ok(answer) = this.update_in(cx, |_, window, cx| {
-                            kwikpaste_ui::confirm(
-                                ConfirmSpec::new(i18n::t_count(
-                                    "preferences:maintenance.missingTitle",
-                                    preview.count() as i64,
-                                    &[],
-                                ))
-                                .content(i18n::t("preferences:maintenance.missingBody"))
-                                .ok_text(i18n::t("preferences:maintenance.remove"))
-                                .cancel_text(i18n::t("common:actions.cancel"))
-                                .danger(),
-                                window,
-                                cx,
-                            )
-                        }) else {
-                            return Ok(None);
-                        };
-                        if !answer.await.unwrap_or(false) {
-                            return Ok(None);
-                        }
-                        let count = core.remove_missing_files(preview).await.map_err(fail)?;
-                        if count == 0 {
-                            return Ok(Some(empty_toast()));
-                        }
-                        Ok(Some(Toast::success(i18n::t_count(
-                            "preferences:maintenance.missingDone",
-                            count as i64,
-                            &[],
                         ))))
                     }
                     "history.cleanupStatus" => {

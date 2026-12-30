@@ -1254,15 +1254,6 @@ impl EcoPasteRow {
                     height: self.height.unwrap_or(1).max(1) as u32,
                 })
             }
-            "files" => {
-                let Ok(paths) = serde_json::from_str::<Vec<String>>(&self.value) else {
-                    return Ok(None);
-                };
-                if paths.is_empty() {
-                    return Ok(None);
-                }
-                ClipboardPayload::Files(paths)
-            }
             _ => return Ok(None),
         };
 
@@ -1763,7 +1754,6 @@ async fn merge_history(current: &SqlitePool, backup: &SqlitePool) -> Result<Merg
     let mut tx = current.begin().await.context("failed to begin import")?;
     merge_groups(&mut tx, backup).await?;
     merge_apps(&mut tx, backup).await?;
-    merge_file_type_icons(&mut tx, backup).await?;
     let outcome = merge_items(&mut tx, backup).await?;
     tx.commit().await.context("failed to commit import")?;
 
@@ -1847,47 +1837,24 @@ async fn merge_apps(tx: &mut sqlx::Transaction<'_, Sqlite>, backup: &SqlitePool)
     Ok(())
 }
 
-async fn merge_file_type_icons(
-    tx: &mut sqlx::Transaction<'_, Sqlite>,
-    backup: &SqlitePool,
-) -> Result<()> {
-    let rows = sqlx::query_as::<_, (String, String, String, DateTime<Utc>, DateTime<Utc>)>(
-        "SELECT cache_key, platform, icon_file, created_at, updated_at FROM file_type_icons",
-    )
-    .fetch_all(backup)
-    .await
-    .context("failed to read backup file type icons")?;
-
-    for row in rows {
-        sqlx::query(
-            "INSERT OR IGNORE INTO file_type_icons \
-             (cache_key, platform, icon_file, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-        )
-        .bind(row.0)
-        .bind(row.1)
-        .bind(row.2)
-        .bind(row.3)
-        .bind(row.4)
-        .execute(&mut **tx)
-        .await
-        .context("failed to import file type icon")?;
-    }
-
-    Ok(())
-}
-
 async fn merge_items(
     tx: &mut sqlx::Transaction<'_, Sqlite>,
     backup: &SqlitePool,
 ) -> Result<MergeOutcome> {
-    let rows =
-        sqlx::query_as::<_, BackupItemRow>("SELECT * FROM clipboard_items ORDER BY created_at ASC")
-            .fetch_all(backup)
-            .await
-            .context("failed to read backup items")?;
+    let rows = sqlx::query_as::<_, BackupItemRow>(
+        "SELECT * FROM clipboard_items WHERE kind != 'files' ORDER BY created_at ASC",
+    )
+    .fetch_all(backup)
+    .await
+    .context("failed to read backup items")?;
 
     let mut imported_items = 0;
-    let mut skipped_items = 0;
+    // 旧文件记录只计数，不把路径或元数据反序列化到进程内。
+    let mut skipped_items =
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM clipboard_items WHERE kind = 'files'")
+            .fetch_one(backup)
+            .await
+            .context("count skipped legacy records")? as u64;
     for row in rows {
         let exists: Option<i64> = sqlx::query_scalar(
             "SELECT 1 FROM clipboard_items WHERE kind = ? AND content_hash = ? LIMIT 1",

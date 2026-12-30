@@ -23,6 +23,6 @@ pub use items::{
     UpdateNoteResult,
 };
 pub use storage::{
-    ChangeStorageLocationResult, CleanCacheResult, MissingFilePreview, PreferenceDirectory,
-    ReclaimableCache, StorageBreakdown, StorageOverview, StorageUsage,
+    ChangeStorageLocationResult, CleanCacheResult, PreferenceDirectory, ReclaimableCache,
+    StorageBreakdown, StorageOverview, StorageUsage,
 };

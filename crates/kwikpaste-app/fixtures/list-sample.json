@@ -23,8 +23,14 @@
       "kind": "text",
       "platform": "windows",
       "quickSnippets": [
-        { "kind": "number", "text": "20260924" },
-        { "kind": "phone", "text": "138 1234 5678" }
+        {
+          "kind": "number",
+          "text": "20260924"
+        },
+        {
+          "kind": "phone",
+          "text": "138 1234 5678"
+        }
       ],
       "size": 48,
       "sourceAppIconPath": "{assets}/icons/app-00.png",
@@ -189,62 +195,6 @@
     {
       "availableActions": [
         "paste",
-        "pasteAsPath",
-        "copy",
-        "revealInExplorer",
-        "toggleFavorite",
-        "togglePinned",
-        "editNote",
-        "select",
-        "delete"
-      ],
-      "content": "C:/Users/demo/Desktop/项目计划书_final_v3.docx\nC:/Users/demo/Desktop/季度报表.xlsx\nC:/Users/demo/Desktop/已删除的草稿.txt",
-      "contentHash": "sample-07",
-      "createdAt": "2026-10-02T06:30:00Z",
-      "fileEntries": [
-        {
-          "exists": true,
-          "iconPath": "{assets}/icons/file-00.png",
-          "isDir": false,
-          "isImage": false,
-          "name": "项目计划书_final_v3.docx",
-          "path": "C:/Users/demo/Desktop/项目计划书_final_v3.docx"
-        },
-        {
-          "exists": true,
-          "iconPath": "{assets}/icons/file-01.png",
-          "isDir": false,
-          "isImage": false,
-          "name": "季度报表.xlsx",
-          "path": "C:/Users/demo/Desktop/季度报表.xlsx"
-        },
-        {
-          "exists": false,
-          "iconPath": "{assets}/icons/file-02.png",
-          "isDir": false,
-          "isImage": false,
-          "name": "已删除的草稿.txt",
-          "path": "C:/Users/demo/Desktop/已删除的草稿.txt"
-        }
-      ],
-      "filesPreviewKind": "list",
-      "fileTypes": "f,f,f",
-      "id": "sample-files",
-      "isFavorite": false,
-      "isPinned": false,
-      "isSensitive": false,
-      "kind": "files",
-      "platform": "windows",
-      "size": 3,
-      "sourceAppIconPath": "{assets}/icons/app-10.png",
-      "sourceAppId": "app.sample.explorer",
-      "sourceAppName": "Explorer",
-      "updatedAt": "2026-10-02T06:30:00Z",
-      "useCount": 1
-    },
-    {
-      "availableActions": [
-        "paste",
         "pasteAsPlainText",
         "copy",
         "toggleFavorite",
@@ -359,46 +309,6 @@
     {
       "availableActions": [
         "paste",
-        "pasteAsPath",
-        "copy",
-        "revealInExplorer",
-        "toggleFavorite",
-        "togglePinned",
-        "editNote",
-        "select",
-        "delete"
-      ],
-      "content": "{assets}/originals/sample-photo.png",
-      "contentHash": "sample-12",
-      "createdAt": "2026-09-30T12:00:00Z",
-      "fileEntries": [
-        {
-          "exists": true,
-          "iconPath": "{assets}/icons/file-03.png",
-          "isDir": false,
-          "isImage": true,
-          "name": "sample-photo.png",
-          "path": "{assets}/originals/sample-photo.png"
-        }
-      ],
-      "filesPreviewKind": "imagePreview",
-      "fileTypes": "f",
-      "id": "sample-files-image",
-      "isFavorite": false,
-      "isPinned": false,
-      "isSensitive": false,
-      "kind": "files",
-      "platform": "windows",
-      "size": 1,
-      "sourceAppIconPath": "{assets}/icons/app-10.png",
-      "sourceAppId": "app.sample.explorer",
-      "sourceAppName": "Explorer",
-      "updatedAt": "2026-09-30T12:00:00Z",
-      "useCount": 1
-    },
-    {
-      "availableActions": [
-        "paste",
         "pasteAsPlainText",
         "copy",
         "splitWords",
@@ -478,7 +388,12 @@
       "isSensitive": false,
       "kind": "text",
       "platform": "windows",
-      "quickSnippets": [{ "kind": "number", "text": "v1.4.0" }],
+      "quickSnippets": [
+        {
+          "kind": "number",
+          "text": "v1.4.0"
+        }
+      ],
       "size": 64,
       "sourceAppIconPath": "{assets}/icons/app-09.png",
       "sourceAppId": "app.sample.word",
@@ -541,5 +456,5 @@
       "useCount": 1
     }
   ],
-  "total": 17
+  "total": 15
 }

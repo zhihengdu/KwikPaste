@@ -14,8 +14,8 @@ use tokio::task::JoinHandle;
 
 use crate::clipboard::{
     self, AppIconStore, AppsRegistry, CleanupPreview, CleanupReport, CleanupStatus,
-    ClipboardBackend, ClipboardPayload, ClipboardProvider, ClipboardReader, FileIconStore,
-    ImageStore, WatcherPause, WritebackGuard,
+    ClipboardBackend, ClipboardPayload, ClipboardProvider, ClipboardReader, ImageStore,
+    WatcherPause, WritebackGuard,
 };
 use crate::db::items::UpsertResult;
 use crate::db::models::{ClipboardApp, ClipboardItem, ClipboardItemQuery};
@@ -27,8 +27,7 @@ use crate::i18n::commands::{label, Key};
 use crate::paths::CorePaths;
 use crate::platform::{NoPlatformServices, PlatformServices};
 use crate::presenter::{
-    self, ClipboardItemPage, ClipboardItemView, ClipboardPreviewPayload, FileIconResult,
-    PreviewContentMetrics,
+    self, ClipboardItemPage, ClipboardItemView, ClipboardPreviewPayload, PreviewContentMetrics,
 };
 use crate::runtime::hop;
 use crate::settings::{
@@ -54,7 +53,6 @@ pub(crate) struct CoreInner {
     pub(crate) guard: WritebackGuard,
     pub(crate) images: ImageStore,
     pub(crate) app_icons: AppIconStore,
-    pub(crate) file_icons: FileIconStore,
     pub(crate) window_state: WindowStateStore,
     pub(crate) cleanup: clipboard::cleanup::CleanupScheduler,
     /// 来源应用缓存，监听与偏好页共用。
@@ -90,7 +88,6 @@ impl Core {
             let pool = db::init(&paths, options.db_max_connections).await?;
             let images = ImageStore::new(&paths)?;
             let app_icons = AppIconStore::new(&paths)?;
-            let file_icons = FileIconStore::new(&paths)?;
             let window_state = WindowStateStore::new(&paths)?;
 
             let inner = Arc::new(CoreInner {
@@ -105,7 +102,6 @@ impl Core {
                 guard: WritebackGuard::new(),
                 images,
                 app_icons,
-                file_icons,
                 window_state,
                 cleanup: Default::default(),
                 apps: AppsRegistry::default(),
@@ -352,10 +348,6 @@ impl Core {
         &self.0.app_icons
     }
 
-    pub fn file_icon_store(&self) -> &FileIconStore {
-        &self.0.file_icons
-    }
-
     /// 窗口位置与尺寸存档（`state/window-state.gpui.json`），随存储位置切换。
     pub fn window_state(&self) -> &WindowStateStore {
         &self.0.window_state
@@ -422,20 +414,6 @@ impl Core {
         let core = self.clone();
         let file_name = file_name.to_owned();
         self.hop(async move { core.0.images.ensure_thumbnail_async(&file_name).await })
-            .await
-    }
-
-    /// 单图文件记录（`filesPreviewKind = imagePreview`）的缩略图：确保存在并返回路径，规则与图片记录相同。
-    /// `path` 是记录里那个文件的路径；只接受存在的图片文件。
-    pub async fn ensure_file_thumbnail(&self, path: &str) -> Result<PathBuf> {
-        let source = PathBuf::from(path);
-        if !source.is_absolute() || !presenter::is_image_path(path) || !source.is_file() {
-            return Err(crate::error::AppError::Clipboard(format!(
-                "not an image file: {path:?}"
-            )));
-        }
-        let core = self.clone();
-        self.hop(async move { core.0.images.ensure_file_thumbnail_async(&source).await })
             .await
     }
 
@@ -507,14 +485,8 @@ impl Core {
                 return Ok(None);
             };
             let clipboard = core.0.settings.snapshot().clipboard;
-            let payload = presenter::build_preview_payload(
-                &pool,
-                &core.0.images,
-                &core.0.file_icons,
-                item,
-                &clipboard,
-            )
-            .await?;
+            let payload =
+                presenter::build_preview_payload(&pool, &core.0.images, item, &clipboard).await?;
             Ok(Some(payload))
         })
         .await
@@ -531,32 +503,6 @@ impl Core {
             };
             let clipboard = core.0.settings.snapshot().clipboard;
             Ok(Some(presenter::preview_content_metrics(&item, &clipboard)))
-        })
-        .await
-    }
-
-    /// 文件记录里第 `index` 个路径的类型图标（命中缓存或现抽）与是否仍存在。
-    /// `file_types` 是记录的 `file_types` 字段。
-    pub async fn file_icon(
-        &self,
-        path: &str,
-        file_types: Option<&str>,
-        index: usize,
-    ) -> Result<FileIconResult> {
-        let core = self.clone();
-        let path = path.to_owned();
-        let file_types = file_types.map(str::to_owned);
-        self.hop(async move {
-            let pool = core.0.db.pool().await;
-            let (icon_path, exists, _) = presenter::resolve_file_icon_path(
-                &pool,
-                &core.0.file_icons,
-                &path,
-                file_types.as_deref(),
-                index,
-            )
-            .await?;
-            Ok(FileIconResult { icon_path, exists })
         })
         .await
     }
@@ -643,7 +589,6 @@ impl Core {
             pool,
             &self.0.images,
             &self.0.app_icons,
-            &self.0.file_icons,
             clipboard,
             chrono::Local::now(),
         )
@@ -858,8 +803,6 @@ mod tests {
             block_on(core.preview_metrics(&image_item.id)).unwrap(),
             Some(PreviewContentMetrics::Image { .. })
         ));
-        let missing = block_on(core.file_icon("C:/kwikpaste/missing.txt", Some("f"), 0)).unwrap();
-        assert!(!missing.exists);
         let full = block_on(core.find_item(&first.id)).unwrap().unwrap();
         assert_eq!(full.content, "https://example.com");
         assert!(block_on(core.list_groups()).unwrap().is_empty());

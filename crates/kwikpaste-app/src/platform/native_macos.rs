@@ -218,7 +218,7 @@ impl NativePanel {
         let style = self.panel.style_mask();
         let behavior = self.panel.collection_behavior();
         format!(
-            r#",visible":{},"key":{},"editing":{},"is_ns_panel":{},"foreground_unchanged":{},"non_activating":{},"can_become_main":{},"can_become_key":{},"style_mask":{},"collection_behavior":{},"activation_policy":"{}""#,
+            r#","visible":{},"key":{},"editing":{},"is_ns_panel":{},"foreground_unchanged":{},"non_activating":{},"can_become_main":{},"can_become_key":{},"style_mask":{},"collection_behavior":{},"activation_policy":"{}""#,
             self.panel.is_visible(),
             self.panel.is_key(),
             self.is_editing(),

@@ -14,7 +14,7 @@ use serde_json::Value;
 use sqlx::SqlitePool;
 
 use super::{build_preview_payload, present_list_item, ListContext};
-use crate::clipboard::{AppIconStore, FileIconStore, ImageStore};
+use crate::clipboard::{AppIconStore, ImageStore};
 use crate::db::items::{content_hash, find_item_by_id, find_item_for_list_by_id, insert_item};
 use crate::db::models::{
     ClipboardApp, ClipboardGroup, ClipboardItem, ClipboardItemQuery, ClipboardKind,
@@ -30,7 +30,6 @@ struct Scene {
     pool: SqlitePool,
     images: ImageStore,
     app_icons: AppIconStore,
-    file_icons: FileIconStore,
 }
 
 fn tz() -> FixedOffset {
@@ -45,14 +44,6 @@ fn at(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> DateTime<Utc> {
     tz().with_ymd_and_hms(y, mo, d, h, mi, 0)
         .unwrap()
         .with_timezone(&Utc)
-}
-
-fn current_platform() -> Platform {
-    if cfg!(target_os = "macos") {
-        Platform::Macos
-    } else {
-        Platform::Windows
-    }
 }
 
 fn row(id: &str, kind: ClipboardKind, content: &str, created_at: DateTime<Utc>) -> ClipboardItem {
@@ -81,7 +72,6 @@ async fn scene() -> Scene {
     let resources = root.join("resources");
     let images = ImageStore::for_test(resources.join("clipboard-images"));
     let app_icons = AppIconStore::for_test(resources.join("app-icons"));
-    let file_icons = FileIconStore::for_test(resources.join("file-icons"));
 
     let icon_file = app_icons.store(b"golden-app-icon").unwrap();
     crate::db::apps::upsert_app(
@@ -111,11 +101,6 @@ async fn scene() -> Scene {
     )
     .await
     .unwrap();
-
-    let png_file_icon = file_icons.store(b"golden-png-icon").unwrap();
-    crate::db::file_icons::upsert_icon(&pool, ".png", current_platform(), &png_file_icon)
-        .await
-        .unwrap();
 
     let mut items = Vec::new();
 
@@ -245,31 +230,6 @@ async fn scene() -> Scene {
     image.size = Some(bare.size);
     items.push(image);
 
-    let mut files = row(
-        "files-missing",
-        ClipboardKind::Files,
-        "C:/Missing/docs\nC:/Missing/readme.txt\nC:/Missing/photo.PNG",
-        at(2025, 6, 1, 10, 0),
-    );
-    files.file_types = Some("d,f,f".to_owned());
-    files.search_text = Some("docs\nreadme.txt\nphoto.PNG".to_owned());
-    items.push(files);
-
-    let photo = root.join("photos").join("cat.png");
-    std::fs::create_dir_all(photo.parent().unwrap()).unwrap();
-    std::fs::write(&photo, super::tests::sample_png(4, 4)).unwrap();
-    let mut single = row(
-        "files-image",
-        ClipboardKind::Files,
-        photo.to_str().unwrap(),
-        at(2025, 6, 2, 10, 0),
-    );
-    single.file_types = Some("f".to_owned());
-    single.search_text = Some("cat.png".to_owned());
-    // 路径在临时目录下，每次不同；指纹固定下来，夹具才稳定。
-    single.content_hash = content_hash(ClipboardKind::Files, "<root>/photos/cat.png");
-    items.push(single);
-
     let mut synced = row(
         "text-synced",
         ClipboardKind::Text,
@@ -299,20 +259,12 @@ async fn scene() -> Scene {
         pool,
         images,
         app_icons,
-        file_icons,
     }
 }
 
 impl Scene {
     fn context(&self, clipboard: &Clipboard) -> ListContext<'_, FixedOffset> {
-        ListContext::new(
-            &self.pool,
-            &self.images,
-            &self.app_icons,
-            &self.file_icons,
-            clipboard,
-            now(),
-        )
+        ListContext::new(&self.pool, &self.images, &self.app_icons, clipboard, now())
     }
 
     /// 与 1.4.0 `list_clipboard_items` 相同：查一页 → 逐条加工 → 组装分页。
@@ -362,10 +314,9 @@ impl Scene {
         clipboard.sensitive.redact_secrets = redact;
         for id in ids {
             let item = find_item_by_id(&self.pool, &id).await.unwrap().unwrap();
-            let payload =
-                build_preview_payload(&self.pool, &self.images, &self.file_icons, item, &clipboard)
-                    .await
-                    .unwrap();
+            let payload = build_preview_payload(&self.pool, &self.images, item, &clipboard)
+                .await
+                .unwrap();
             out.insert(id, serde_json::to_value(payload).unwrap());
         }
         serde_json::to_value(out).unwrap()
@@ -434,7 +385,6 @@ async fn list_and_preview_match_the_golden_fixtures() {
     let mut plain = Clipboard::default();
     plain.sensitive.redact_secrets = false;
     plain.display.quick_snippets = false;
-    plain.display.file_max_count = 1;
 
     check(
         "list-default.json",

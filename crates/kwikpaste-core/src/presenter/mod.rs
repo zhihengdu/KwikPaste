@@ -3,28 +3,20 @@
 //! 逻辑从 1.4.0 的命令层（`commands/clipboard.rs`）下沉而来，输出与 1.4.0 发给前端的 JSON 一致，
 //! `tests/fixtures/presenter/` 下的 golden 夹具就是按 1.4.0 的加工规则录的。
 
-mod files;
 mod html;
 mod list;
 mod preview;
 mod text;
 mod view;
 
-pub use files::{is_image_path, FileIconResult};
 pub use html::{
     parse_preview_html, PreviewBlock, PreviewDocument, PreviewInline, PreviewInlineStyle,
 };
 pub use list::display_created_at;
-pub use preview::{
-    ClipboardPreviewFileEntry, ClipboardPreviewPayload, PreviewContentMetrics, PreviewWordChip,
-    PREVIEW_FILE_ENTRY_LIMIT,
-};
+pub use preview::{ClipboardPreviewPayload, PreviewContentMetrics, PreviewWordChip};
 pub use text::{is_armored_block, mask_sensitive_line, mask_sensitive_text};
-pub use view::{
-    ClipboardAction, ClipboardItemPage, ClipboardItemView, FileEntry, FilesPreviewKind,
-};
+pub use view::{ClipboardAction, ClipboardItemPage, ClipboardItemView};
 
-pub(crate) use files::{resolve_file_icon_path, single_image_file};
 pub(crate) use list::{present_list_item, ListContext};
 pub(crate) use preview::{build_preview_payload, preview_content_metrics};
 

@@ -27,7 +27,6 @@ const STORAGE_CONTENT_DIRS: [&str; 4] = ["db", "resources", "config", "state"];
 const CUSTOM_STORAGE_CONTAINER_DIR: &str = "KwikPasteData";
 const CLIPBOARD_IMAGES_DIR: &str = "clipboard-images";
 const APP_ICONS_DIR: &str = "app-icons";
-const FILE_ICONS_DIR: &str = "file-icons";
 /// 数据迁移时启动锚点需保留的清单、本机同步身份目录和扩展目录。
 const BOOTSTRAP_KEEP: [&str; 3] = ["storage.json", "sync", crate::paths::EXTENSIONS_DIR];
 
@@ -51,17 +50,6 @@ pub struct CleanCacheResult {
     /// 压缩数据库文件缩小的字节数。
     pub compacted_bytes: u64,
     pub storage_usage: StorageUsage,
-}
-
-/// 仅供用户确认的失效文件记录快照。路径和记录 id 留在 core，界面只能读取条数。
-pub struct MissingFilePreview {
-    candidates: Vec<(String, String)>,
-}
-
-impl MissingFilePreview {
-    pub fn count(&self) -> usize {
-        self.candidates.len()
-    }
 }
 
 /// 数据实际占用按来源拆分，各项之和等于 [`StorageUsage::total_bytes`]。
@@ -210,34 +198,6 @@ impl Core {
             ensure_storage_relocatable(&core.0)?;
             let target = core.0.paths.default_data_dir();
             switch_storage_location(&core.0, target).await
-        })
-        .await
-    }
-
-    /// 仅统计已经失效的普通文件记录。确认前不占用清理锁或数据库事务。
-    pub async fn preview_missing_files(&self) -> Result<MissingFilePreview> {
-        let core = self.clone();
-        self.hop(async move {
-            let pool = core.0.db.pool().await;
-            let candidates = crate::db::items::unprotected_file_items(&pool).await?;
-            Ok(MissingFilePreview {
-                candidates: missing_paths(candidates).await?,
-            })
-        })
-        .await
-    }
-
-    /// 执行前重新检查原路径，确认后新出现的失效记录留到下一次预演。
-    pub async fn remove_missing_files(&self, preview: MissingFilePreview) -> Result<u64> {
-        let core = self.clone();
-        self.hop(async move {
-            let inner = &core.0;
-            let _exclusive = inner.cleanup.exclusive().await;
-            let missing = missing_paths(preview.candidates).await?;
-            let pool = inner.db.pool().await;
-            let outcome = crate::db::items::delete_missing_file_items(&pool, &missing).await?;
-            clipboard::cleanup::apply_outcome(inner, &outcome, "missing files").await;
-            Ok(outcome.removed)
         })
         .await
     }
@@ -457,7 +417,6 @@ async fn rebase_storage_states(core: &CoreInner) -> Result<Settings> {
     core.window_state.rebase(&core.paths)?;
     core.images.rebase(&core.paths)?;
     core.app_icons.rebase(&core.paths)?;
-    core.file_icons.rebase(&core.paths)?;
     core.apps.load_from_db(core).await?;
 
     Ok(settings)
@@ -567,23 +526,6 @@ fn copy_dir_all(src: &Path, dst: &Path) -> Result<()> {
     Ok(())
 }
 
-/// 只接受所有绝对路径均明确不存在的记录。空内容、相对路径和无访问权限都保留。
-async fn missing_paths(mut candidates: Vec<(String, String)>) -> Result<Vec<(String, String)>> {
-    Ok(tokio::task::spawn_blocking(move || {
-        candidates.retain(|(_, content)| {
-            let mut paths = content.lines().filter(|path| !path.is_empty()).peekable();
-            paths.peek().is_some()
-                && paths.all(|path| {
-                    let path = Path::new(path);
-                    path.is_absolute() && matches!(path.try_exists(), Ok(false))
-                })
-        });
-        candidates
-    })
-    .await
-    .context("failed to check file paths")?)
-}
-
 /// 查询仍被 image 历史记录引用的图片文件名。
 async fn referenced_image_files(pool: &SqlitePool) -> Result<HashSet<String>> {
     let rows =
@@ -603,16 +545,6 @@ async fn referenced_app_icon_files(pool: &SqlitePool) -> Result<HashSet<String>>
     .fetch_all(pool)
     .await
     .context("failed to query referenced app icon files")?;
-
-    Ok(rows.into_iter().collect())
-}
-
-/// 查询仍被文件类型图标索引引用的文件名。
-async fn referenced_file_icon_files(pool: &SqlitePool) -> Result<HashSet<String>> {
-    let rows = sqlx::query_scalar::<_, String>("SELECT DISTINCT icon_file FROM file_type_icons")
-        .fetch_all(pool)
-        .await
-        .context("failed to query referenced file icon files")?;
 
     Ok(rows.into_iter().collect())
 }
@@ -639,8 +571,7 @@ async fn storage_breakdown(
     let database_bytes = file_size(&crate::db::db_path(&core.paths)?)?
         .saturating_sub(crate::db::items::reusable_page_bytes(pool).await?);
     let image_bytes = dir_size(&resources_dir.join(CLIPBOARD_IMAGES_DIR))?;
-    let icon_bytes = dir_size(&resources_dir.join(APP_ICONS_DIR))?
-        + dir_size(&resources_dir.join(FILE_ICONS_DIR))?;
+    let icon_bytes = dir_size(&resources_dir.join(APP_ICONS_DIR))?;
     let other_bytes = total_bytes
         .saturating_sub(database_bytes)
         .saturating_sub(image_bytes)
@@ -664,7 +595,6 @@ async fn sweep_resource_cache(
     let images_dir = resources_dir.join(CLIPBOARD_IMAGES_DIR);
     let image_files = referenced_image_files(pool).await?;
     let app_icon_files = referenced_app_icon_files(pool).await?;
-    let file_icon_files = referenced_file_icon_files(pool).await?;
 
     let mut stats = CleanCacheStats::default();
     clean_sharded_files(&images_dir.join("origin"), &image_files, sweep, &mut stats)?;
@@ -689,22 +619,9 @@ async fn sweep_resource_cache(
         sweep,
         &mut stats,
     )?;
-    // 单图文件记录的缩略图是随时能重建的缓存，整个算作可清理。
-    clean_sharded_files(
-        &images_dir.join(crate::clipboard::FILE_THUMBNAILS_DIR),
-        &HashSet::new(),
-        sweep,
-        &mut stats,
-    )?;
     clean_flat_files(
         &resources_dir.join(APP_ICONS_DIR),
         &app_icon_files,
-        sweep,
-        &mut stats,
-    )?;
-    clean_flat_files(
-        &resources_dir.join(FILE_ICONS_DIR),
-        &file_icon_files,
         sweep,
         &mut stats,
     )?;

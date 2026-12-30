@@ -13,6 +13,7 @@
 # Working Set - Private. The samples go to samples.csv. -Keep keeps the seeded data directory.
 param(
     [string]$Exe = '',
+    [ValidateSet('auto', 'hardware', 'software')][string]$Renderer = 'auto',
     [int]$Records = 1000,
     [int]$StartSeconds = 15,
     [int]$HiddenSeconds = 30,
@@ -42,6 +43,7 @@ public class MemSampler {
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32.dll", EntryPoint = "K32GetProcessMemoryInfo")] static extern bool GetProcessMemoryInfo(IntPtr h, out PMC_EX2 counters, uint cb);
 
+    [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long created, out long exited, out long kernel, out long user);
     IntPtr process;
     Timer timer;
     readonly Stopwatch clock = Stopwatch.StartNew();
@@ -66,7 +68,9 @@ public class MemSampler {
         var reading = Read();
         if (reading == null) return;
         lock (Samples) {
-            Samples.Add(new double[] { clock.Elapsed.TotalSeconds, reading[0], reading[1], reading[2] });
+            long created, exited, kernel, user;
+            double cpu = GetProcessTimes(process, out created, out exited, out kernel, out user) ? (kernel + user) / 10000000.0 : double.NaN;
+            Samples.Add(new double[] { clock.Elapsed.TotalSeconds, reading[0], reading[1], reading[2], cpu });
             Phases.Add(Phase);
         }
     }
@@ -79,7 +83,7 @@ public class MemSampler {
 '@
 
 $Exe = Resolve-AppExe $Exe
-$results = New-ResultDir 'memory'
+$results = New-ResultDir "memory-$Renderer"
 $report = New-Object System.Collections.Generic.List[string]
 function Note([string]$Line) { $report.Add($Line); Write-Host $Line }
 $failures = New-Object System.Collections.Generic.List[string]
@@ -92,7 +96,7 @@ $script:Run = 0
 function Start-MemoryApp {
     $script:Run++
     $dir = (New-Item -ItemType Directory -Force -Path (Join-Path $results "run$($script:Run)")).FullName
-    return Start-ProbeApp $Exe $dir -Arguments @('--selftest-ui-panel')
+    return Start-ProbeApp $Exe $dir -Arguments @('--selftest-ui-panel', "--renderer=$Renderer")
 }
 
 Assert-Desktop -IdleSeconds $IdleSeconds -NeedsInput
@@ -140,11 +144,11 @@ try {
     $sampler.Stop()
 
     $rows = New-Object System.Collections.Generic.List[string]
-    $rows.Add('seconds,phase,private_ws_mb,private_bytes_mb,working_set_mb')
+    $rows.Add('seconds,phase,private_ws_mb,private_bytes_mb,working_set_mb,cpu_seconds_total')
     $byPhase = @{}
     for ($i = 0; $i -lt $sampler.Samples.Count; $i++) {
         $sample = $sampler.Samples[$i]; $phase = $sampler.Phases[$i]
-        $rows.Add(('{0:F0},{1},{2:F1},{3:F1},{4:F1}' -f $sample[0], $phase, $sample[1], $sample[2], $sample[3]))
+        $rows.Add([string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:F3},{1},{2:F2},{3:F2},{4:F2},{5:F6}', [object[]]@($sample[0], $phase, $sample[1], $sample[2], $sample[3], $sample[4])))
         if (-not $byPhase.ContainsKey($phase)) { $byPhase[$phase] = New-Object System.Collections.Generic.List[object] }
         $byPhase[$phase].Add($sample)
     }

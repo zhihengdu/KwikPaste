@@ -44,6 +44,7 @@ mod mouse;
 mod panel;
 pub mod paste;
 mod probe;
+pub(crate) use probe::view_event as probe_event;
 mod probe_view;
 mod seed;
 mod settings;
@@ -297,6 +298,48 @@ pub fn launch() -> anyhow::Result<Option<Launch>> {
         invocations: (sender, invocations),
         core,
     }))
+}
+
+/// 启动参数覆盖设置，安装器没有数据库时仍可使用相同的参数。
+#[cfg(target_os = "windows")]
+pub fn configure_renderer(launch: &Launch) -> anyhow::Result<()> {
+    select_renderer(launch.core.host.core().settings().general.renderer)
+}
+
+#[cfg(target_os = "windows")]
+pub fn select_renderer(default: kwikpaste_core::settings::Renderer) -> anyhow::Result<()> {
+    use kwikpaste_core::settings::Renderer;
+    let mode = std::env::args_os()
+        .find_map(|arg| arg.to_str()?.strip_prefix("--renderer=").map(str::to_owned));
+    let selection = match mode.as_deref() {
+        Some("auto") => Renderer::Auto,
+        Some("hardware") => Renderer::Hardware,
+        Some("software") => Renderer::Software,
+        Some(other) => anyhow::bail!("unknown renderer: {other}"),
+        None => default,
+    };
+    gpui_windows::configure_renderer(match selection {
+        Renderer::Auto => gpui_windows::RendererMode::Auto,
+        Renderer::Hardware => gpui_windows::RendererMode::Hardware,
+        Renderer::Software => gpui_windows::RendererMode::Software,
+    })
+}
+
+pub fn software_renderer() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        gpui_windows::software_renderer()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        false
+    }
+}
+
+/// 软件光栅化始终使用低开销效果，不修改落盘偏好。
+pub fn low_resource(cx: &App) -> bool {
+    software_renderer()
+        || core_host::core(cx).is_some_and(|core| core.settings().general.low_resource)
 }
 
 /// 创建 GPUI 平台。

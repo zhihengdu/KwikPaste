@@ -913,7 +913,7 @@ impl ClipboardPanel {
                     WindowOpenCategorySelection::All => filter.category = None,
                     WindowOpenCategorySelection::Text => filter.category = Some(Category::Text),
                     WindowOpenCategorySelection::Image => filter.category = Some(Category::Image),
-                    WindowOpenCategorySelection::Files => filter.category = Some(Category::Files),
+                    WindowOpenCategorySelection::Files => filter.category = None,
                     WindowOpenCategorySelection::Link => filter.category = Some(Category::Link),
                 }
                 let group = window_settings.select_group_on_open.as_str();

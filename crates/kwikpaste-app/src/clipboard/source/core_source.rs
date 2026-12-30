@@ -11,7 +11,7 @@ use kwikpaste_core::{
     clipboard::{ClipboardPayload, ImagePayload, MemoryClipboard, TextPayload},
     db::models::{ClipboardGroup, ClipboardItemQuery, ClipboardKind, ClipboardSubKind},
     ops::{ClipboardGroupInput, ClipboardGroupLayoutInput},
-    presenter::{ClipboardAction, ClipboardItemView, FileEntry, FilesPreviewKind},
+    presenter::{ClipboardAction, ClipboardItemView},
     settings::Settings,
 };
 
@@ -22,7 +22,7 @@ use super::{
 use crate::clipboard::model::{
     actions::OpenTarget,
     filter::{Category, ListFilter, SourceApp},
-    item::{FileRow, FilesPreview, ItemAction, ItemKind, ItemRef, ListItem, SubKind},
+    item::{ItemAction, ItemKind, ItemRef, ListItem, SubKind},
     layout::ImageBox,
     list_model::Page,
 };
@@ -69,7 +69,6 @@ pub fn item_query(query: &ListQuery) -> ClipboardItemQuery {
         kind: category.map(|category| match category.kind() {
             ItemKind::Text => ClipboardKind::Text,
             ItemKind::Image => ClipboardKind::Image,
-            ItemKind::Files => ClipboardKind::Files,
         }),
         group_id: group_id.as_deref().map(str::to_owned),
         favorite: if query.filter.favorites() {
@@ -80,7 +79,6 @@ pub fn item_query(query: &ListQuery) -> ClipboardItemQuery {
         group: Some(match category {
             Some(Category::Text) => kwikpaste_core::db::models::ClipboardGroupFilter::Text,
             Some(Category::Image) => kwikpaste_core::db::models::ClipboardGroupFilter::Image,
-            Some(Category::Files) => kwikpaste_core::db::models::ClipboardGroupFilter::Files,
             Some(Category::Link) => kwikpaste_core::db::models::ClipboardGroupFilter::Link,
             None => kwikpaste_core::db::models::ClipboardGroupFilter::All,
         }),
@@ -527,14 +525,6 @@ async fn seed(core: &Core, assets: &AssetSet) -> anyhow::Result<()> {
                 }
                 None => None,
             },
-            ItemKind::Files => Some(ClipboardPayload::Files(
-                assets
-                    .app_icons
-                    .iter()
-                    .take(1 + index % 3)
-                    .map(|path| path.to_string())
-                    .collect(),
-            )),
         };
         payloads.extend(payload);
     }
@@ -562,7 +552,7 @@ pub fn item_kind(kind: ClipboardKind) -> ItemKind {
     match kind {
         ClipboardKind::Text => ItemKind::Text,
         ClipboardKind::Image => ItemKind::Image,
-        ClipboardKind::Files => ItemKind::Files,
+        ClipboardKind::Files => ItemKind::Text,
     }
 }
 
@@ -595,13 +585,6 @@ impl From<ClipboardItemView> for ListItem {
             source_app_name: item.source_app_name.map(shared),
             source_app_icon_path: view.source_app_icon_path.map(shared),
             image_thumbnail_path: view.image_thumbnail_path.map(shared),
-            file_entries: view
-                .file_entries
-                .map(|entries| entries.into_iter().map(FileRow::from).collect()),
-            files_preview_kind: view.files_preview_kind.map(|kind| match kind {
-                FilesPreviewKind::ImagePreview => FilesPreview::ImagePreview,
-                FilesPreviewKind::List => FilesPreview::List,
-            }),
             available_actions: view
                 .available_actions
                 .into_iter()
@@ -617,28 +600,11 @@ impl From<ClipboardItemView> for ListItem {
     }
 }
 
-impl From<FileEntry> for FileRow {
-    fn from(entry: FileEntry) -> Self {
-        Self {
-            path: shared(entry.path),
-            name: shared(entry.name),
-            is_dir: entry.is_dir,
-            is_image: entry.is_image,
-            exists: entry.exists,
-            modified: entry.modified,
-            icon_path: entry.icon_path.map(shared),
-            width: None,
-            height: None,
-        }
-    }
-}
-
 impl From<ClipboardAction> for ItemAction {
     fn from(action: ClipboardAction) -> Self {
         match action {
             ClipboardAction::Paste => Self::Paste,
             ClipboardAction::PasteAsPlainText => Self::PasteAsPlainText,
-            ClipboardAction::PasteAsPath => Self::PasteAsPath,
             ClipboardAction::Copy => Self::Copy,
             ClipboardAction::SaveImage => Self::SaveImage,
             ClipboardAction::SplitWords => Self::SplitWords,
@@ -661,7 +627,6 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::clipboard::model::item::FilesPreview;
 
     #[test]
     fn restore_original_action_maps_from_core() {
@@ -698,9 +663,7 @@ mod tests {
         let assets = AssetSet {
             root: PathBuf::from(&dir),
             images,
-            originals: Vec::new(),
             app_icons: vec![png("icon-a.png", 16, 16), png("icon-b.png", 16, 16)],
-            file_icons: Vec::new(),
         };
 
         let source = start_selftest_core(&assets).expect("core starts");
@@ -724,18 +687,7 @@ mod tests {
         assert!(
             page.items
                 .iter()
-                .any(|item| { item.kind == ItemKind::Files && item.files_preview_kind.is_some() })
-        );
-        assert!(
-            page.items
-                .iter()
                 .all(|item| !item.available_actions.is_empty())
-        );
-        // 单个存在的 PNG 文件按图片预览显示。
-        assert!(
-            page.items
-                .iter()
-                .any(|item| { item.files_preview_kind == Some(FilesPreview::ImagePreview) })
         );
 
         let thumbnail = futures::executor::block_on(source.thumbnail(image.content.clone()))

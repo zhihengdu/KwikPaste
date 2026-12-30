@@ -1,15 +1,13 @@
 //! 一次剪贴板读取的「带类型标记」结果。
 //!
-//! 仅做原始读取与种类归类（text / image / files），映射到 [`crate::db::ClipboardKind`]。
+//! 仅做原始读取与种类归类（text / image），映射到 [`crate::db::ClipboardKind`]。
 //! 子类型识别（url / email / color / path）、图片落盘与缩略图不在此处。
 
-/// 剪贴板内容按种类归类后的载荷。读取优先级：files > image > text。
+/// 剪贴板内容按种类归类后的载荷。文件标记在读取前排除。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClipboardPayload {
     Text(TextPayload),
     Image(ImagePayload),
-    /// 文件路径列表（裸路径，已由底层库去掉 `file://` 前缀并解码）。
-    Files(Vec<String>),
 }
 
 /// 文本载荷。同一次复制可能同时存在多种富文本表示，这里全部保留，

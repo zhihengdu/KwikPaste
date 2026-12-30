@@ -313,10 +313,10 @@ impl Entry {
     }
 }
 
-/// 校验单条编辑，包括用户刚填写且尚未启用的表达式。
+/// 始终校验字段与标识符，只在规则启用时编译表达式。
 pub fn validate_rules(rules: &[CustomRule]) -> Result<(), RuleError> {
     check_ids(rules)?;
-    for rule in rules {
+    for rule in rules.iter().filter(|rule| rule.enabled) {
         RulePattern::build(rule)?;
     }
     Ok(())
@@ -355,12 +355,6 @@ impl RuleCache {
     ) -> Result<Self, RuleError> {
         check_ids(&next.custom_rules)?;
         let old = previous.map(Clipboard::compiled_rules);
-        for rule in next.custom_rules.iter().filter(|r| !r.enabled) {
-            if previous.is_some_and(|prev| !prev.custom_rules.iter().any(|r| same_pattern(r, rule)))
-            {
-                RulePattern::build(rule)?;
-            }
-        }
         let engine = CompiledRules::build(effective_rules(&next.custom_rules), old)?;
         Ok(Self(Arc::new(OnceLock::from(engine))))
     }

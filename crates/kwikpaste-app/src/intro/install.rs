@@ -77,6 +77,8 @@ impl Kind {
 
 /// 建平台、主题和系统语言，跑 GPUI 循环。
 pub fn run(start: impl FnOnce(&mut App) + 'static) -> anyhow::Result<()> {
+    #[cfg(target_os = "windows")]
+    crate::platform::select_renderer(kwikpaste_core::settings::Renderer::Auto)?;
     let platform = crate::platform::create()?;
     let language = if kwikpaste_os::locale::system_locale()
         .is_some_and(|tag| tag.to_ascii_lowercase().starts_with("zh"))
@@ -89,6 +91,10 @@ pub fn run(start: impl FnOnce(&mut App) + 'static) -> anyhow::Result<()> {
         .with_assets(kwikpaste_ui::Assets)
         .run(move |cx| {
             kwikpaste_ui::init(cx);
+            #[cfg(target_os = "windows")]
+            if gpui_windows::software_renderer() {
+                cx.set_reduce_motion(true);
+            }
             i18n::set_language(language, cx);
             start(cx);
         });

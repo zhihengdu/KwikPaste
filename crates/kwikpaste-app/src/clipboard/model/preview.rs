@@ -30,9 +30,6 @@ pub const TEXT_PADDING_X: f64 = 16.;
 /// armored 块（PEM 等）每行左右各自的内边距：比正文窄，Menlo 12px 下 64 字符的 PEM 行（约 462 px）才放得下。
 pub const ARMORED_PADDING_X: f64 = 4.;
 /// 文件视图一行的高度。
-pub const FILE_ROW_HEIGHT: f64 = 40.;
-const FILE_VERTICAL_PADDING: f64 = 16.;
-const FILE_MORE_HEIGHT: f64 = 40.;
 const WORD_CHIP_HEIGHT: f64 = 24.;
 const WORD_LINE_HEIGHT: f64 = 20.;
 /// 词块之间的间距。
@@ -281,9 +278,6 @@ fn panel_size(
                 header + (words_height(&widths, content) + WORDS_BAR_HEIGHT) * scale,
             )
         }
-        Some(PreviewContentMetrics::Files { shown, total }) => {
-            (max_width, header + files_height(*shown, *total) * scale)
-        }
         Some(PreviewContentMetrics::Image { width, height }) => {
             image_size(*width, *height, max_width, max_height, scale, zoom)
         }
@@ -421,14 +415,6 @@ fn chip_rows_height(chips: &[(f64, bool)], content_width: f64) -> f64 {
     f64::from(rows) * WORD_CHIP_HEIGHT
         + f64::from(rows - 1 + breaks) * WORD_GAP
         + wrapped_lines * WORD_LINE_HEIGHT
-}
-
-fn files_height(shown: u32, total: u32) -> f64 {
-    if shown == 0 {
-        return EMPTY_HEIGHT;
-    }
-    let footer = if total > shown { FILE_MORE_HEIGHT } else { 0. };
-    f64::from(shown) * FILE_ROW_HEIGHT + FILE_VERTICAL_PADDING + footer
 }
 
 /// 图片按原始宽高等比缩到面板上限内，面板正好裹住缩放后的图加内边距。

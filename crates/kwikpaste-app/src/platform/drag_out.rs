@@ -118,7 +118,7 @@ pub fn start_item(
             .await?
             .with_context(|| format!("item {item_id} no longer exists"))?;
         let data = payload(&item, &core)?;
-        let preview = preview(&item, &data, &core).await;
+        let preview = preview(&item, &core);
         run(target?, data, preview, cx).await
     })
 }
@@ -151,7 +151,7 @@ pub fn start_selection(
             }
             None => payload(&item, &core)?,
         };
-        let preview = preview(&item, &data, &core).await;
+        let preview = preview(&item, &core);
         run(target?, data, preview, cx).await
     })
 }
@@ -316,19 +316,7 @@ fn clear_pending_mouse_down(handle: AnyWindowHandle, cx: &mut AsyncApp) {
 fn payload(item: &ClipboardItem, core: &Core) -> anyhow::Result<DragData> {
     let language = core.language();
     match item.kind {
-        ClipboardKind::Files => {
-            let paths: Vec<PathBuf> = item
-                .content
-                .split('\n')
-                .filter(|line| !line.is_empty())
-                .map(PathBuf::from)
-                .filter(|path| path.exists())
-                .collect();
-            if paths.is_empty() {
-                return Err(anyhow!(label(language, Key::DragSourceFilesMissing)));
-            }
-            Ok(DragData::Files(paths))
-        }
+        ClipboardKind::Files => anyhow::bail!("unsupported legacy kind"),
         ClipboardKind::Image => {
             let path = core.image_store().origin_path(&item.content);
             if !path.exists() {
@@ -366,24 +354,12 @@ fn payload(item: &ClipboardItem, core: &Core) -> anyhow::Result<DragData> {
     }
 }
 
-/// 预览图只读已有的缓存文件，不现场解码：图片用缩略图，文件用第一个路径的类型图标；文本没有
-/// （与 1.x 的 Windows 版相同）。
-async fn preview(item: &ClipboardItem, data: &DragData, core: &Core) -> Option<Vec<u8>> {
-    let DragData::Files(paths) = data else {
+/// 图片拖出仅复用现有缩略图，不为源路径请求 Shell 图标。
+fn preview(item: &ClipboardItem, core: &Core) -> Option<Vec<u8>> {
+    if item.kind != ClipboardKind::Image {
         return None;
-    };
-    if item.kind == ClipboardKind::Image
-        && let Ok(bytes) = std::fs::read(core.image_store().thumbnail_path(&item.content))
-    {
-        return Some(bytes);
     }
-    let first = paths.first()?.to_str()?;
-    let icon = core
-        .file_icon(first, item.file_types.as_deref(), 0)
-        .await
-        .ok()?;
-
-    std::fs::read(icon.icon_path?).ok()
+    std::fs::read(core.image_store().thumbnail_path(&item.content)).ok()
 }
 
 /// 平台自测的保护：只许投放到本进程和 `KWIKPASTE_DRAG_ALLOW`（逗号分隔的进程 id，探针脚本自己）

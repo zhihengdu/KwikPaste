@@ -1,7 +1,7 @@
 //! `KpImageCache`：列表里剪贴板图片的有界缓存（附录 D §3.3、L7）。
 //!
 //! - 键是（文件路径，目标物理尺寸）。解码和缩放都在后台线程完成，缓存里只留缩到显示尺寸的位图，
-//!   大图（包括单图文件记录指向的原图，附录 D §8 第 7 条）也不会把原图留在内存或图集里。
+//!   大图也不会把原图留在内存或图集里。
 //! - 默认 LRU 64 项；图标视图可用独立的 128 项实例；淘汰时
 //!   `cx.drop_image(image, Some(window))` 把它从窗口的图集里删掉。
 //! - 面板隐藏时 [`KpImageCache::clear`] 全部释放。
@@ -18,7 +18,7 @@ use std::{
 
 use gpui::{App, Context, RenderImage, Task, Window};
 
-/// 缓存项上限（约 4 MB：64 张 64×300 级别的 BGRA 位图）。
+/// 同时限制条目数，避免失败项或极小图标无限增长。
 pub const CAPACITY: usize = 64;
 
 /// 缓存键：同一文件按修改时间、显示尺寸分别缓存。
@@ -32,6 +32,12 @@ pub struct ImageKey {
     pub height: u32,
     /// 缩放方式；图标用等比缩放，避免非方形文件图标变形。
     pub resize: ResizeMode,
+}
+
+impl ImageKey {
+    fn bytes(&self) -> u64 {
+        (u64::from(self.width) * u64::from(self.height)).saturating_mul(4)
+    }
 }
 
 /// 图片缩放方式。
@@ -74,8 +80,12 @@ pub struct CacheStats {
 pub struct KpImageCache {
     entries: HashMap<ImageKey, Entry>,
     clock: u64,
+    frame_start: u64,
     stats: CacheStats,
     capacity: usize,
+    /// 每个列表串行解码，取消排队的任务不占用解码线程。
+    decoder: Arc<futures::lock::Mutex<()>>,
+    byte_limit: u64,
 }
 
 impl Default for KpImageCache {
@@ -83,8 +93,11 @@ impl Default for KpImageCache {
         Self {
             entries: HashMap::new(),
             clock: 0,
+            frame_start: u64::MAX,
             stats: CacheStats::default(),
             capacity: CAPACITY,
+            decoder: Default::default(),
+            byte_limit: u64::MAX,
         }
     }
 }
@@ -100,6 +113,19 @@ impl KpImageCache {
             capacity: capacity.max(1),
             ..Self::default()
         }
+    }
+
+    /// 缩略图缓存按目标 BGRA 字节预留，包含排队中尚未完成的解码。
+    pub fn set_thumbnail_budget(&mut self, low: bool) {
+        self.frame_start = self.clock + 1;
+        self.byte_limit = if low { 2 } else { 8 } * 1024 * 1024;
+    }
+
+    pub(super) fn reserved(&self) -> u64 {
+        self.entries
+            .keys()
+            .map(ImageKey::bytes)
+            .fold(0, u64::saturating_add)
     }
 
     pub fn stats(&self) -> CacheStats {
@@ -130,7 +156,14 @@ impl KpImageCache {
             return ImageState::Failed;
         }
 
-        self.evict_for_one(window, cx);
+        // 当前帧可见行不能相互驱逐，否则高 DPI 窗口会循环解码同一批图片。
+        while self.entries.len() >= self.capacity
+            || self.reserved().saturating_add(key.bytes()) > self.byte_limit
+        {
+            if !self.evict_oldest(window, cx) {
+                break;
+            }
+        }
         let task = self.spawn_decode(key.clone(), cx);
         self.entries.insert(
             key,
@@ -173,18 +206,15 @@ impl KpImageCache {
         }
     }
 
-    fn evict_for_one(&mut self, window: &mut Window, cx: &mut App) {
-        if self.entries.len() < self.capacity {
-            return;
-        }
-
+    fn evict_oldest(&mut self, window: &mut Window, cx: &mut App) -> bool {
         let Some(oldest) = self
             .entries
             .iter()
+            .filter(|(_, entry)| entry.used < self.frame_start)
             .min_by_key(|(_, entry)| entry.used)
             .map(|(key, _)| key.clone())
         else {
-            return;
+            return false;
         };
         if let Some(entry) = self.entries.remove(&oldest) {
             self.stats.evicted += 1;
@@ -192,13 +222,16 @@ impl KpImageCache {
                 cx.drop_image(image, Some(window));
             }
         }
+        true
     }
 
     fn spawn_decode(&mut self, key: ImageKey, cx: &mut Context<Self>) -> Task<()> {
         let path = key.path.to_path_buf();
         let (width, height) = (key.width, key.height);
         let resize = key.resize;
+        let decoder = self.decoder.clone();
         let decode = cx.background_executor().spawn(async move {
+            let _permit = decoder.lock().await;
             match resize {
                 ResizeMode::Exact => decode(&path, width, height),
                 ResizeMode::Contain => decode_contained(&path, width, height),

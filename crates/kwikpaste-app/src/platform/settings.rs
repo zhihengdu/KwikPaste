@@ -67,6 +67,9 @@ pub fn follow(cx: &mut App) {
         let CoreEvent::SettingsUpdated { settings, delta } = event else {
             return;
         };
+        if delta.touches("general.lowResource") {
+            super::system::init(cx);
+        }
         if delta.touches("shortcuts.panel") {
             crate::clipboard::view::rebind(&settings.shortcuts, cx);
         }
@@ -130,7 +133,10 @@ pub fn follow(cx: &mut App) {
         {
             mouse::apply(&settings.shortcuts);
         }
-        if delta.touches("appearance.material") || delta.touches("appearance.theme") {
+        if delta.touches("general.lowResource")
+            || delta.touches("appearance.material")
+            || delta.touches("appearance.theme")
+        {
             material::apply(cx);
         }
     })

@@ -5,12 +5,11 @@ use anyhow::Context as _;
 use chrono::{DateTime, Datelike, Offset as _, TimeZone};
 use sqlx::SqlitePool;
 
-use super::files::{is_image_path, resolve_file_icon_path};
 use super::image_display_size;
-use super::view::{ClipboardAction, ClipboardItemView, FileEntry, FilesPreviewKind};
+use super::view::{ClipboardAction, ClipboardItemView};
 use crate::clipboard::{
-    detect_text_sub_kind, image_file_dimensions, quick_snippets, sanitize_css_color,
-    validate_image_file_name, AppIconStore, FileIconStore, ImageStore, SUMMARY_MAX_CHARS,
+    detect_text_sub_kind, quick_snippets, sanitize_css_color, validate_image_file_name,
+    AppIconStore, ImageStore, SUMMARY_MAX_CHARS,
 };
 use crate::db::models::{ClipboardItem, ClipboardKind, ClipboardSubKind};
 use crate::error::Result;
@@ -21,9 +20,7 @@ pub(crate) struct ListContext<'a, Tz: TimeZone> {
     pub pool: &'a SqlitePool,
     pub images: &'a ImageStore,
     pub app_icons: &'a AppIconStore,
-    pub file_icons: &'a FileIconStore,
     pub now: DateTime<Tz>,
-    pub file_entry_limit: usize,
     pub image_max_height: u16,
     pub redact_sensitive: bool,
     pub quick_snippets: bool,
@@ -36,7 +33,6 @@ impl<'a, Tz: TimeZone> ListContext<'a, Tz> {
         pool: &'a SqlitePool,
         images: &'a ImageStore,
         app_icons: &'a AppIconStore,
-        file_icons: &'a FileIconStore,
         clipboard: &Clipboard,
         now: DateTime<Tz>,
     ) -> Self {
@@ -44,9 +40,7 @@ impl<'a, Tz: TimeZone> ListContext<'a, Tz> {
             pool,
             images,
             app_icons,
-            file_icons,
             now,
-            file_entry_limit: clipboard.display.file_entry_limit(),
             image_max_height: clipboard.display.image_max_height,
             redact_sensitive: clipboard.sensitive.redact_secrets,
             quick_snippets: clipboard.display.quick_snippets,
@@ -68,7 +62,6 @@ where
 
     attach_image_thumbnail_path(ctx.images, &mut view);
     attach_source_app_icon_path(ctx.app_icons, &mut view);
-    attach_file_entries(ctx.pool, ctx.file_icons, &mut view, ctx.file_entry_limit).await?;
     attach_color_preview(&mut view);
     attach_display_created_at(&mut view, &ctx.now);
     attach_quick_snippets(
@@ -91,7 +84,6 @@ where
     }
     view.available_actions = compute_available_actions(&view.item, ctx.redact_sensitive);
     attach_image_display_size(&mut view, ctx.image_max_height);
-    attach_file_image_preview(ctx.images, &mut view, ctx.image_max_height);
     Ok(view)
 }
 
@@ -219,37 +211,6 @@ fn attach_image_display_size(view: &mut ClipboardItemView, max_height: u16) {
     ));
 }
 
-/// 单图文件记录按图片卡片的规则展示：显示尺寸用文件头里的宽高算（不解码整图），
-/// 缩略图同样只给**已生成**的，没有时界面先画同尺寸占位，再经 `Core::ensure_file_thumbnail` 生成。
-/// 文件头读不出来（没有读取权限、SVG 等不支持的格式、超出解码上限）时按普通文件行显示，不画坏图。
-fn attach_file_image_preview(store: &ImageStore, view: &mut ClipboardItemView, max_height: u16) {
-    if view.files_preview_kind != Some(FilesPreviewKind::ImagePreview) {
-        return;
-    }
-    let Some(path) = view
-        .file_entries
-        .as_deref()
-        .and_then(<[FileEntry]>::first)
-        .map(|entry| std::path::PathBuf::from(&entry.path))
-    else {
-        return;
-    };
-
-    let Some((width, height)) = image_file_dimensions(&path) else {
-        view.files_preview_kind = Some(FilesPreviewKind::List);
-        return;
-    };
-    view.image_display_size = Some(image_display_size(
-        Some(i64::from(width)),
-        Some(i64::from(height)),
-        max_height,
-    ));
-    view.image_thumbnail_path = store
-        .file_thumbnail_path(&path)
-        .filter(|thumb| thumb.exists())
-        .and_then(|thumb| thumb.to_str().map(str::to_owned));
-}
-
 /// 把 `created_at`（UTC）按 `now` 所在时区做三档格式化：
 /// 今天 → `HH:mm`，今年内 → `MM-DD HH:mm`，跨年 → `YYYY-MM-DD HH:mm`。
 fn attach_display_created_at<Tz: TimeZone>(view: &mut ClipboardItemView, now: &DateTime<Tz>)
@@ -297,7 +258,7 @@ pub(crate) fn compute_available_actions(
 
     match item.kind {
         ClipboardKind::Text => actions.push(ClipboardAction::PasteAsPlainText),
-        ClipboardKind::Files => actions.push(ClipboardAction::PasteAsPath),
+        ClipboardKind::Files => return Vec::new(),
         ClipboardKind::Image => {}
     }
 
@@ -332,8 +293,8 @@ pub(crate) fn compute_available_actions(
     }
 
     // 图片记录显示落盘的原图。
-    let can_reveal = matches!(item.kind, ClipboardKind::Files | ClipboardKind::Image)
-        || item.sub_kind == Some(ClipboardSubKind::Path);
+    let can_reveal =
+        matches!(item.kind, ClipboardKind::Image) || item.sub_kind == Some(ClipboardSubKind::Path);
     if can_reveal {
         #[cfg(target_os = "macos")]
         actions.push(ClipboardAction::RevealInFinder);
@@ -353,66 +314,6 @@ pub(crate) fn compute_available_actions(
     actions
 }
 
-/// 为 files 条目按设置组装前若干项 [`FileEntry`]：路径 / 文件名 / 目录标记 / 图片标记 / icon 绝对路径。
-/// 非 files 条目或无路径时保持 `file_entries = None`。
-async fn attach_file_entries(
-    pool: &SqlitePool,
-    store: &FileIconStore,
-    view: &mut ClipboardItemView,
-    limit: usize,
-) -> Result<()> {
-    let item = &view.item;
-    if item.kind != ClipboardKind::Files {
-        return Ok(());
-    }
-
-    let mut paths: Vec<&str> = item.content.split('\n').filter(|p| !p.is_empty()).collect();
-    let single_file = paths.len() == 1;
-    paths.truncate(limit);
-    if paths.is_empty() {
-        return Ok(());
-    }
-
-    let types: Vec<&str> = item
-        .file_types
-        .as_deref()
-        .unwrap_or("")
-        .split(',')
-        .collect();
-
-    let mut entries = Vec::with_capacity(paths.len());
-    for (index, path) in paths.iter().enumerate() {
-        let (icon_path, exists, modified) =
-            resolve_file_icon_path(pool, store, path, item.file_types.as_deref(), index).await?;
-        let is_dir = types.get(index).copied() == Some("d");
-        let name = std::path::Path::new(path)
-            .file_name()
-            .and_then(|n| n.to_str())
-            .map(str::to_owned)
-            .unwrap_or_else(|| (*path).to_owned());
-        let is_image = !is_dir && is_image_path(path);
-
-        entries.push(FileEntry {
-            path: (*path).to_owned(),
-            name,
-            is_dir,
-            is_image,
-            exists,
-            modified,
-            icon_path,
-        });
-    }
-
-    view.file_entries = Some(entries);
-    view.files_preview_kind = Some(match view.file_entries.as_deref() {
-        Some([only]) if single_file && only.is_image && only.exists => {
-            FilesPreviewKind::ImagePreview
-        }
-        _ => FilesPreviewKind::List,
-    });
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use chrono::{FixedOffset, Utc};
@@ -424,38 +325,6 @@ mod tests {
         ClipboardItemView::bare(item)
     }
 
-    #[tokio::test]
-    async fn one_displayed_entry_does_not_make_a_multi_file_payload_an_image() {
-        let temp = tempfile::tempdir().unwrap();
-        let image = temp.path().join("a.png");
-        std::fs::write(&image, crate::presenter::tests::sample_png(8, 8)).unwrap();
-        let text = temp.path().join("b.txt");
-        std::fs::write(&text, "text").unwrap();
-        let pool = crate::db::test_support::memory_pool().await;
-        let icons = FileIconStore::for_test(temp.path().join("icons"));
-        let mut item = text_item(None, false);
-        item.kind = ClipboardKind::Files;
-        for (content, expected) in [
-            (
-                format!("{}\n{}", image.display(), text.display()),
-                FilesPreviewKind::List,
-            ),
-            (
-                format!("\n{}\n", image.display()),
-                FilesPreviewKind::ImagePreview,
-            ),
-        ] {
-            item.content = content;
-            let mut view = view(item.clone());
-            attach_file_entries(&pool, &icons, &mut view, 1)
-                .await
-                .unwrap();
-            assert_eq!(view.file_entries.as_ref().unwrap().len(), 1);
-            assert!(view.file_entries.as_ref().unwrap()[0].modified.is_some());
-            assert_eq!(view.files_preview_kind, Some(expected));
-        }
-    }
-
     // 只读正文开头时，摘要仍与按全文遮罩一致：密钥在开头、只在开头这段之后、区间跨过截断处、短文本。
     #[tokio::test]
     async fn sensitive_summary_matches_masking_the_full_text() {
@@ -463,16 +332,8 @@ mod tests {
         let pool = crate::db::test_support::memory_pool().await;
         let images = ImageStore::for_test(temp.path().join("images"));
         let app_icons = AppIconStore::for_test(temp.path().join("app-icons"));
-        let file_icons = FileIconStore::for_test(temp.path().join("file-icons"));
         let clipboard = Clipboard::default();
-        let ctx = ListContext::new(
-            &pool,
-            &images,
-            &app_icons,
-            &file_icons,
-            &clipboard,
-            Utc::now(),
-        );
+        let ctx = ListContext::new(&pool, &images, &app_icons, &clipboard, Utc::now());
         let key = "sk-abcdefghijklmnopqrstuvwxyzABCDE1234567890";
         let filler = "log line\n".repeat(MASK_PREFIX_CHARS / 8);
         let contents = [

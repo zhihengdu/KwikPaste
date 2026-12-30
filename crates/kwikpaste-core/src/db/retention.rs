@@ -19,8 +19,6 @@ macro_rules! removable {
     };
 }
 
-pub(crate) use removable;
-
 /// 按存储上限清理时每条 DELETE 绑定的 id 数，远低于 SQLite 的绑定参数上限。
 const DELETE_BATCH: usize = 500;
 
@@ -74,7 +72,7 @@ pub async fn delete_expired(conn: &mut SqliteConnection, plan: &AgePlan) -> Resu
     };
 
     let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(concat!(
-        "DELETE FROM clipboard_items WHERE ",
+        "DELETE FROM clipboard_items WHERE kind != 'files' AND ",
         removable!(),
         " AND last_used_at < "
     ));
@@ -103,8 +101,8 @@ pub async fn delete_over_count(
 
     // SQLite 中 `LIMIT -1 OFFSET n` 表示「跳过前 n 条，剩下全要」。
     let rows = sqlx::query_as::<_, DeletedRow>(concat!(
-        "DELETE FROM clipboard_items WHERE id IN ( \
-             SELECT id FROM clipboard_items WHERE ",
+        "DELETE FROM clipboard_items WHERE kind != 'files' AND id IN ( \
+             SELECT id FROM clipboard_items WHERE kind != 'files' AND ",
         removable!(),
         " ORDER BY last_used_at DESC, created_at DESC LIMIT -1 OFFSET ? \
          ) RETURNING kind, content, size"
@@ -136,7 +134,7 @@ pub async fn delete_least_recent_until(
     let candidates =
         sqlx::query_as::<_, (String, ClipboardKind, Option<String>, Option<i64>)>(concat!(
             "SELECT id, kind, CASE WHEN kind = 'image' THEN content END, size \
-             FROM clipboard_items WHERE ",
+             FROM clipboard_items WHERE kind != 'files' AND ",
             removable!(),
             " ORDER BY last_used_at ASC, created_at ASC"
         ))
@@ -165,7 +163,7 @@ pub async fn delete_least_recent_until(
     for batch in ids.chunks(DELETE_BATCH) {
         // 选取与删除之间用户可能刚收藏、置顶或整理了某条，删除时再校验一次保护条件。
         let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(concat!(
-            "DELETE FROM clipboard_items WHERE ",
+            "DELETE FROM clipboard_items WHERE kind != 'files' AND ",
             removable!(),
             " AND id IN ("
         ));
@@ -197,7 +195,7 @@ pub async fn rule_match_stats(
     qb.push(" AS rule_index, CASE WHEN last_used_at < ");
     push_cutoff(&mut qb, plan);
     qb.push(concat!(
-        " THEN 1 ELSE 0 END AS expired FROM clipboard_items WHERE ",
+        " THEN 1 ELSE 0 END AS expired FROM clipboard_items WHERE kind != 'files' AND ",
         removable!(),
         ") GROUP BY rule_index"
     ));
@@ -230,7 +228,7 @@ pub async fn rule_match_stats(
 /// 受保护、自动清理不会删除的记录条数。
 pub async fn count_protected(conn: &mut SqliteConnection) -> Result<u64> {
     let count: i64 = sqlx::query_scalar(concat!(
-        "SELECT COUNT(*) FROM clipboard_items WHERE NOT (",
+        "SELECT COUNT(*) FROM clipboard_items WHERE kind != 'files' AND NOT (",
         removable!(),
         ")"
     ))

@@ -63,13 +63,16 @@ const STEPS: &[Step] = &[
     Step::Habits,
 ];
 
-struct OnboardingWindow(AnyWindowHandle);
+struct OnboardingWindow {
+    handle: AnyWindowHandle,
+    _close: gpui::Subscription,
+}
 
 impl Global for OnboardingWindow {}
 
 /// 打开首次引导窗。窗口不抢焦点，但按偏好窗相同的方式带到前台。
 pub fn open(cx: &mut App) -> anyhow::Result<()> {
-    if let Some(handle) = cx.try_global::<OnboardingWindow>().map(|host| host.0) {
+    if let Some(handle) = cx.try_global::<OnboardingWindow>().map(|host| host.handle) {
         return handle.update(cx, |_, window, cx| view::recall_window(window, cx));
     }
     let options = intro::window_options(t("onboarding:welcome.title"), cx);
@@ -88,14 +91,16 @@ pub fn open(cx: &mut App) -> anyhow::Result<()> {
         view
     })?;
     let owner = view.entity_id();
-    cx.set_global(OnboardingWindow(handle));
-    cx.on_window_closed(move |cx, closed_id| {
+    let close = cx.on_window_closed(move |cx, closed_id| {
         if closed_id == handle.window_id() {
             hotkey::resume(owner, cx);
             let _ = cx.remove_global::<OnboardingWindow>();
         }
-    })
-    .detach();
+    });
+    cx.set_global(OnboardingWindow {
+        handle,
+        _close: close,
+    });
     Ok(())
 }
 

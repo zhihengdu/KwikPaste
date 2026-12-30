@@ -93,6 +93,8 @@ pub const CORE_LIST: &str = "--selftest-core-list";
 pub const PANEL_UI: &str = "--selftest-panel-ui";
 /// 偏好设置窗口交互自测：打开窗口、切换页面、写入开关并验证搜索路径。
 pub const PREFERENCES: &str = "--selftest-preferences";
+pub const PREF_OPEN: &str = "--selftest-pref-open";
+pub const PREF_CLOSE: &str = "--selftest-pref-close";
 /// 首次引导窗：打开窗口、检查步骤并写入完成标记。
 pub const ONBOARDING: &str = "--selftest-onboarding";
 /// 驱动一次真实的检查、下载、验签和安装交接；只在 `e2e-overrides` 构建中可用。
@@ -601,6 +603,11 @@ fn smoke(cx: &mut App) {
 
         let frames = platform::rendered_frames();
         let passed = shown.get() && frames > 0;
+        #[cfg(target_os = "windows")]
+        if enabled("--selftest-expect-warp") && !platform::software_renderer() {
+            log::error!("smoke selftest failed: expected D3D11 WARP");
+            std::process::exit(1);
+        }
         log::info!(
             "smoke selftest: panel shown={} frames={frames}",
             shown.get()

@@ -1,29 +1,20 @@
 //! 预览面板的展示数据与内容度量。
 
-use std::path::{Path, PathBuf};
-
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::SqlitePool;
 
-use super::files::{
-    count_file_paths, is_image_path, path_to_string, resolve_file_icon_path,
-    resolve_preview_file_is_dir, resolve_preview_file_size, single_image_file,
-};
 use super::text::{
     count_preview_text_rows, is_armored_block, preview_sub_kind, preview_text, preview_text_source,
 };
 use super::{parse_preview_html, PreviewDocument};
 use crate::clipboard::{
-    preview_quick_snippets, split_words, validate_image_file_name, word_spans, FileIconStore,
-    ImageStore, PreviewSnippet, WordSpan,
+    preview_quick_snippets, split_words, validate_image_file_name, word_spans, ImageStore,
+    PreviewSnippet, WordSpan,
 };
 use crate::db::models::{ClipboardItem, ClipboardKind, ClipboardSubKind};
 use crate::error::Result;
 use crate::settings::{Clipboard, PreviewTextView};
-
-/// 预览面板最多列出的文件条数，控制图标抽取成本。
-pub const PREVIEW_FILE_ENTRY_LIMIT: usize = 64;
 
 // 拆词视图的词块尺寸，与 1.x 前端 `WordChipsViewer` 的样式一一对应：
 // text-sm / leading-5 / px-1.5 / py-0.5 / min-w-6。
@@ -51,8 +42,6 @@ pub struct ClipboardPreviewPayload {
     pub size: Option<i64>,
     pub is_sensitive: bool,
     pub image_exists: bool,
-    pub files: Vec<ClipboardPreviewFileEntry>,
-    pub total_files: usize,
     /// 文本里可点选的词（UTF-16 区间，序号即拆词序号）；脱敏展示的敏感内容为空。
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<WordSpan>,
@@ -62,20 +51,6 @@ pub struct ClipboardPreviewPayload {
     /// 原文过长、词区间只覆盖开头：选词视图在词块末尾提示只拆了开头。
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub words_truncated: bool,
-}
-
-/// 预览面板里的单个文件条目，比列表卡片保留更多文件并带上 size。
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ClipboardPreviewFileEntry {
-    pub path: String,
-    pub name: String,
-    pub is_dir: bool,
-    pub is_image: bool,
-    pub exists: bool,
-    pub size: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub icon_path: Option<String>,
 }
 
 /// 预览面板尺寸所需的内容度量。面板要在显示前定好尺寸，所以由记录直接算出。
@@ -90,8 +65,6 @@ pub enum PreviewContentMetrics {
         width: Option<f64>,
         height: Option<f64>,
     },
-    /// 文件条目：实际渲染条数与总条数（总数更多时底部多一行提示）。
-    Files { shown: u32, total: u32 },
 }
 
 /// 拆词视图里的一个词块：按字符估出的宽度（px），以及它前面是否换段。
@@ -159,20 +132,7 @@ pub(crate) fn preview_content_metrics(
             width: item.width.map(|value| value as f64),
             height: item.height.map(|value| value as f64),
         },
-        ClipboardKind::Files => {
-            if let Some((_, width, height)) = image_file_preview(&item.content) {
-                return PreviewContentMetrics::Image {
-                    width: Some(f64::from(width)),
-                    height: Some(f64::from(height)),
-                };
-            }
-            let total = count_file_paths(&item.content);
-
-            PreviewContentMetrics::Files {
-                shown: total.min(PREVIEW_FILE_ENTRY_LIMIT) as u32,
-                total: total as u32,
-            }
-        }
+        ClipboardKind::Files => PreviewContentMetrics::Text { rows: 0 },
     }
 }
 
@@ -226,11 +186,10 @@ fn preview_plain_text_metrics(text: &str, text_view: PreviewTextView) -> Preview
     }
 }
 
-/// 将完整记录转为预览面板的轻量数据模型。必须在 core runtime 里调用（文件图标可能要抽取）。
+/// 将完整记录转为预览面板的轻量数据模型。
 pub(crate) async fn build_preview_payload(
-    pool: &SqlitePool,
+    _pool: &SqlitePool,
     image_store: &ImageStore,
-    file_icon_store: &FileIconStore,
     item: ClipboardItem,
     clipboard: &Clipboard,
 ) -> Result<ClipboardPreviewPayload> {
@@ -239,11 +198,9 @@ pub(crate) async fn build_preview_payload(
     let mut document = None;
     let mut image_path = None;
     let mut image_exists = false;
-    let mut image_width = item.width;
-    let mut image_height = item.height;
-    let mut size = item.size;
-    let mut files = Vec::new();
-    let mut total_files = 0;
+    let image_width = item.width;
+    let image_height = item.height;
+    let size = item.size;
     let mut words = Vec::new();
     let mut snippets = Vec::new();
     let mut words_truncated = false;
@@ -273,18 +230,12 @@ pub(crate) async fn build_preview_payload(
             validate_image_file_name(&item.content)?;
             let path = image_store.origin_path(&item.content);
             image_exists = path.exists();
-            image_path = Some(path_to_string(&path, "image path")?);
+            image_path = Some(path.to_string_lossy().into_owned());
         }
         ClipboardKind::Files => {
-            total_files = count_file_paths(&item.content);
-            files = build_preview_file_entries(pool, file_icon_store, &item).await?;
-            if let Some((path, width, height)) = image_file_preview(&item.content) {
-                image_exists = true;
-                image_path = Some(path_to_string(&path, "image path")?);
-                image_width = Some(i64::from(width));
-                image_height = Some(i64::from(height));
-                size = files.first().and_then(|file| file.size);
-            }
+            return Err(crate::error::AppError::Clipboard(
+                "unsupported legacy kind".into(),
+            ))
         }
     }
     let preview_sub_kind = preview_sub_kind(&item, redact_sensitive);
@@ -302,61 +253,10 @@ pub(crate) async fn build_preview_payload(
         size,
         is_sensitive: item.is_sensitive,
         image_exists,
-        files,
-        total_files,
         words,
         snippets,
         words_truncated,
     })
-}
-
-/// 按图片预览的单图文件记录：文件路径与文件里存的像素尺寸（预览和大图都按存的方向解码）。
-/// 读不出尺寸（不支持的格式、超出解码上限）时仍按文件列表预览。
-fn image_file_preview(content: &str) -> Option<(PathBuf, u32, u32)> {
-    let path = single_image_file(content)?;
-    let (width, height) = crate::imaging::open(&path).ok()?.into_dimensions().ok()?;
-    (width > 0 && height > 0).then_some((path, width, height))
-}
-
-/// 解析 files 类型记录中的路径列表，最多返回前 64 项以控制 icon 抽取成本。
-async fn build_preview_file_entries(
-    pool: &SqlitePool,
-    store: &FileIconStore,
-    item: &ClipboardItem,
-) -> Result<Vec<ClipboardPreviewFileEntry>> {
-    let paths: Vec<&str> = item
-        .content
-        .split('\n')
-        .filter(|path| !path.is_empty())
-        .take(PREVIEW_FILE_ENTRY_LIMIT)
-        .collect();
-
-    let mut entries = Vec::with_capacity(paths.len());
-    for (index, path) in paths.iter().enumerate() {
-        let (icon_path, exists, _) =
-            resolve_file_icon_path(pool, store, path, item.file_types.as_deref(), index).await?;
-        let path_obj = Path::new(path);
-        let is_dir = resolve_preview_file_is_dir(path_obj, item.file_types.as_deref(), index);
-        let is_image = !is_dir && is_image_path(path);
-        let size = resolve_preview_file_size(path_obj, is_dir);
-        let name = path_obj
-            .file_name()
-            .and_then(|n| n.to_str())
-            .map(str::to_owned)
-            .unwrap_or_else(|| (*path).to_owned());
-
-        entries.push(ClipboardPreviewFileEntry {
-            path: (*path).to_owned(),
-            name,
-            is_dir,
-            is_image,
-            exists,
-            size,
-            icon_path,
-        });
-    }
-
-    Ok(entries)
 }
 
 #[cfg(test)]
@@ -372,7 +272,6 @@ mod tests {
         let pool = memory_pool().await;
         let temp = tempfile::tempdir().unwrap();
         let images = ImageStore::for_test(temp.path().join("images"));
-        let icons = FileIconStore::for_test(temp.path().join("icons"));
         let pem = format!(
             "-----BEGIN CERTIFICATE-----\n{}\n{}\n-----END CERTIFICATE-----\n",
             "A".repeat(64),
@@ -383,7 +282,7 @@ mod tests {
         item.search_text = Some(pem.clone());
         let clipboard = Clipboard::default();
 
-        let payload = build_preview_payload(&pool, &images, &icons, item, &clipboard)
+        let payload = build_preview_payload(&pool, &images, item, &clipboard)
             .await
             .unwrap();
 
@@ -399,13 +298,12 @@ mod tests {
         let pool = memory_pool().await;
         let temp = tempfile::tempdir().unwrap();
         let images = ImageStore::for_test(temp.path().join("images"));
-        let icons = FileIconStore::for_test(temp.path().join("icons"));
         let text = "王工，快递单号 SF1234567890123 明天到，收货电话 138 0013 8000；发票抬头发到你邮箱 wang@example.com 了。周四 14:00 前确认一下，新版在 https://paste.fastthree.com 。";
         let mut item = text_item(Some(ClipboardSubKind::Html), false);
         item.content = format!("<p>{text}</p>");
         item.search_text = Some(text.to_owned());
         let mut clipboard = Clipboard::default();
-        let payload = build_preview_payload(&pool, &images, &icons, item.clone(), &clipboard)
+        let payload = build_preview_payload(&pool, &images, item.clone(), &clipboard)
             .await
             .unwrap();
 
@@ -442,7 +340,7 @@ mod tests {
         );
 
         clipboard.display.quick_snippets = false;
-        let payload = build_preview_payload(&pool, &images, &icons, item.clone(), &clipboard)
+        let payload = build_preview_payload(&pool, &images, item.clone(), &clipboard)
             .await
             .unwrap();
         assert!(payload.snippets.is_empty());
@@ -454,7 +352,7 @@ mod tests {
 
         clipboard.display.quick_snippets = true;
         item.is_sensitive = true;
-        let payload = build_preview_payload(&pool, &images, &icons, item.clone(), &clipboard)
+        let payload = build_preview_payload(&pool, &images, item.clone(), &clipboard)
             .await
             .unwrap();
         assert_ne!(payload.text.as_deref(), Some(text));
@@ -467,66 +365,18 @@ mod tests {
         assert!(payload.snippets.is_empty());
 
         clipboard.sensitive.redact_secrets = false;
-        let payload = build_preview_payload(&pool, &images, &icons, item.clone(), &clipboard)
+        let payload = build_preview_payload(&pool, &images, item.clone(), &clipboard)
             .await
             .unwrap();
         assert_eq!(payload.snippets.len(), 5);
         assert!(payload.document.is_some());
 
         item.sub_kind = Some(ClipboardSubKind::Rtf);
-        let payload = build_preview_payload(&pool, &images, &icons, item.clone(), &clipboard)
+        let payload = build_preview_payload(&pool, &images, item.clone(), &clipboard)
             .await
             .unwrap();
         assert_eq!(payload.text.as_deref(), Some(text));
         assert!(payload.document.is_none());
-    }
-
-    // 只复制了一个图片文件时按图片预览；多个文件或文件不在时仍是文件列表。
-    #[tokio::test]
-    async fn a_single_image_file_previews_as_an_image() {
-        let pool = memory_pool().await;
-        let temp = tempfile::tempdir().unwrap();
-        let images = ImageStore::for_test(temp.path().join("images"));
-        let icons = FileIconStore::for_test(temp.path().join("icons"));
-        let image = temp.path().join("a.png");
-        std::fs::write(&image, crate::presenter::tests::sample_png(30, 20)).unwrap();
-        let clipboard = Clipboard::default();
-        let mut item = text_item(None, false);
-        item.kind = ClipboardKind::Files;
-        item.content = image.display().to_string();
-
-        let payload = build_preview_payload(&pool, &images, &icons, item.clone(), &clipboard)
-            .await
-            .unwrap();
-        assert_eq!(payload.image_path.as_deref(), Some(item.content.as_str()));
-        assert!(payload.image_exists);
-        assert_eq!(
-            (payload.image_width, payload.image_height),
-            (Some(30), Some(20))
-        );
-        assert_eq!(payload.files.len(), 1);
-        assert_eq!(
-            preview_content_metrics(&item, &clipboard),
-            PreviewContentMetrics::Image {
-                width: Some(30.0),
-                height: Some(20.0)
-            }
-        );
-
-        for content in [
-            format!("{}\n{}", image.display(), image.display()),
-            temp.path().join("gone.png").display().to_string(),
-        ] {
-            item.content = content;
-            let payload = build_preview_payload(&pool, &images, &icons, item.clone(), &clipboard)
-                .await
-                .unwrap();
-            assert!(payload.image_path.is_none());
-            assert!(matches!(
-                preview_content_metrics(&item, &clipboard),
-                PreviewContentMetrics::Files { .. }
-            ));
-        }
     }
 
     // 面板按预览方式开窗：原文方式按文本行，选词方式按词块；脱敏展示的敏感内容没有词可选，始终按文本行。
