@@ -9,7 +9,8 @@
 # 3. a loss that never recovers: after the schedule (8 s) the status reads failing, no panic, and the
 #    watchdog restarts the app in an orderly way (exit code 70, relaunch #1).
 param(
-    [string]$Exe = ''
+    [string]$Exe = '',
+    [ValidateSet('auto', 'hardware', 'software')][string]$Renderer = 'auto'
 )
 
 . "$PSScriptRoot\common.ps1"
@@ -27,7 +28,7 @@ $crashFile = Join-Path $script:ProbeDataDir 'state\last-crash.json'
 $app = $null
 try {
     Remove-Item $crashFile -ErrorAction SilentlyContinue
-    $app = Start-ProbeApp $Exe $results -Arguments @('--selftest-crash-restart')
+    $app = Start-ProbeApp $Exe $results -Arguments @('--selftest-crash-restart', "--renderer=$Renderer")
     Send-ProbeCommand $Exe '--selftest-show'
     if ($null -eq (Wait-ProbeEvent 'shown' 3000)) { throw 'The panel did not show.' }
     [Probe]::Pump(500)

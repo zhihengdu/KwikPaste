@@ -186,7 +186,7 @@ const releaseTags = pushTags(release);
 for (const tag of ONE_X) {
   check(triggers(releaseTags, tag), `release.yml builds ${tag}`);
 }
-for (const tag of [...TWO_PLUS, "channel-v2-stable"]) {
+for (const tag of [...TWO_PLUS, "lite-v2.1.5", "channel-v2-stable"]) {
   check(!triggers(releaseTags, tag), `release.yml is not triggered by ${tag}`);
 }
 const releaseGuard = snippet(release, "v2-guard");
@@ -223,7 +223,7 @@ for (const tag of TWO_PLUS) {
 // 3. native-release.yml and channel-pointer-v2.yml
 const native = workflow("native-release.yml");
 const nativeTags = pushTags(native);
-for (const tag of ["v2.0.0", "v2.0.0-beta.1", "v2.3.4"]) {
+for (const tag of ["v2.0.0", "v2.0.0-beta.1", "v2.3.4", "lite-v2.1.5"]) {
   check(triggers(nativeTags, tag), `native-release.yml builds ${tag}`);
 }
 for (const tag of [...ONE_X, "channel-v2-stable"]) {
@@ -234,6 +234,20 @@ for (const tag of [...ONE_X, "channel-v2-stable"]) {
 }
 
 const pointerV2 = workflow("channel-pointer-v2.yml");
+for (const [name, text] of [
+  ["channel-pointer.yml", workflow("channel-pointer.yml")],
+  ["channel-pointer-v2.yml", pointerV2],
+]) {
+  check(
+    /^ {4}if: github\.repository == 'ManSanDADADA\/KwikPaste'$/m.test(text),
+    `${name} restricts external publishing to the upstream repository`,
+  );
+}
+check(
+  native.includes("actions: read") &&
+    native.includes("publish-lite.mjs --check-ci"),
+  "Lite release checks Native CI with read access before creating a draft",
+);
 const names =
   "KwikPaste_2.0.0_x64-setup.exe\nKwikPaste_2.0.0_x64-setup.exe.sig\nlatest-v2.json\n";
 for (const [file, text] of [

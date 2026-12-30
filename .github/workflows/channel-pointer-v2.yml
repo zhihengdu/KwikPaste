@@ -37,6 +37,7 @@ env:
 
 jobs:
   publish:
+    if: github.repository == 'ManSanDADADA/KwikPaste'
     name: Publish 2.x update channels
     runs-on: ubuntu-latest
     steps:

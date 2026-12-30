@@ -19,10 +19,18 @@ name: Native Release
   push:
     tags:
       - "v2.*"
+      - "lite-v2.*"
   workflow_dispatch:
+    inputs:
+      publish_lite:
+        description: "在 zhihengdu/KwikPaste 构建并创建 Lite 草稿（先要求相同 SHA 的 Native CI 通过）"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: native-release-${{ github.ref_name }}
@@ -40,9 +48,10 @@ jobs:
       prerelease: ${{ steps.version.outputs.prerelease }}
       tag_name: ${{ steps.version.outputs.tag_name }}
       version: ${{ steps.version.outputs.version }}
+      github_only: ${{ steps.version.outputs.github_only }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -62,16 +71,33 @@ jobs:
             exit 1
           fi
 
+          github_only=false
+          prefix=v
+          if [[ "${GITHUB_REPOSITORY}" == "zhihengdu/KwikPaste" ]]; then
+            github_only=true
+            prefix=lite-v
+          fi
           if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
             dry_run=false
             tag_name="${GITHUB_REF_NAME}"
-            if [[ "${tag_name}" != "v${version}" ]]; then
+            if [[ "${tag_name}" != "${prefix}${version}" ]]; then
               echo "::error::Tag ${tag_name} does not match the workspace version ${version}."
               exit 1
             fi
           else
             dry_run=true
-            tag_name="v${version}"
+            tag_name="${prefix}${version}"
+            if [[ "${{ inputs.publish_lite }}" == "true" ]]; then
+              if [[ "${github_only}" != "true" || "${GITHUB_REF_NAME}" != "main" ]]; then
+                echo "::error::Lite publishing is restricted to zhihengdu/KwikPaste main."
+                exit 1
+              fi
+              dry_run=false
+            fi
+          fi
+          if [[ "${github_only}" != "true" && "${tag_name}" == lite-* ]]; then
+            echo "::error::Lite tags never publish upstream update channels."
+            exit 1
           fi
           if [[ ! "${version}" =~ ^([0-9]+)\. ]] || (( BASH_REMATCH[1] < 2 )); then
             echo "::error::native-release.yml only releases 2.x; ${version} belongs to release.yml."
@@ -84,12 +110,19 @@ jobs:
           fi
 
           {
+            echo "github_only=${github_only}"
             echo "dry_run=${dry_run}"
             echo "prerelease=${prerelease}"
             echo "tag_name=${tag_name}"
             echo "version=${version}"
           } >> "${GITHUB_OUTPUT}"
           echo "${tag_name} (dry run: ${dry_run})"
+
+      - name: Require Native CI for the exact Lite commit
+        if: steps.version.outputs.github_only == 'true' && steps.version.outputs.dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/publish-lite.mjs --check-ci
 
       - name: Release notes
         shell: bash
@@ -138,7 +171,7 @@ jobs:
           } > release-body.md
 
       - name: Upload release notes
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-notes
           path: release-body.md
@@ -146,11 +179,11 @@ jobs:
 
       # 干跑用的一次性签名密钥：4 个构建 job 共用，清单 job 用它的公钥验签。带随机口令：Windows 上不能有空的环境变量。
       - name: Install Tauri CLI
-        if: steps.version.outputs.dry_run == 'true'
+        if: steps.version.outputs.dry_run == 'true' && steps.version.outputs.github_only != 'true'
         uses: pnpm/action-setup@v6
 
       - name: Generate a throwaway signing key
-        if: steps.version.outputs.dry_run == 'true'
+        if: steps.version.outputs.dry_run == 'true' && steps.version.outputs.github_only != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -162,15 +195,15 @@ jobs:
           printf '%s' "${password}" > dry-run-key/password.txt
 
       - name: Upload the throwaway signing key
-        if: steps.version.outputs.dry_run == 'true'
-        uses: actions/upload-artifact@v4
+        if: steps.version.outputs.dry_run == 'true' && steps.version.outputs.github_only != 'true'
+        uses: actions/upload-artifact@v7
         with:
           name: dry-run-key
           path: dry-run-key
           retention-days: 1
 
       - name: Create draft release
-        if: steps.version.outputs.dry_run != 'true'
+        if: steps.version.outputs.dry_run != 'true' && steps.version.outputs.github_only != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
@@ -197,10 +230,10 @@ jobs:
       matrix:
         include:
           - label: macOS Apple Silicon
-            os: macos-latest
+            os: macos-15
             target: aarch64-apple-darwin
           - label: macOS Intel
-            os: macos-latest
+            os: macos-15-intel
             target: x86_64-apple-darwin
           - label: Windows x64
             os: windows-latest
@@ -214,10 +247,11 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
       TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
       # 只有这里打出的包会上报使用统计（kwikpaste-updater 的 usage.rs 编译时读取）。
-      KWIKPASTE_OFFICIAL_BUILD: "1"
+      KWIKPASTE_OFFICIAL_BUILD: ${{ github.repository == 'ManSanDADADA/KwikPaste' && '1' || '' }}
+      GITHUB_ONLY: ${{ needs.prepare.outputs.github_only }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@1.96.0
@@ -296,14 +330,14 @@ jobs:
           fi
 
       - name: Download the throwaway signing key
-        if: needs.prepare.outputs.dry_run == 'true'
-        uses: actions/download-artifact@v4
+        if: needs.prepare.outputs.dry_run == 'true' && needs.prepare.outputs.github_only != 'true'
+        uses: actions/download-artifact@v8
         with:
           name: dry-run-key
           path: ${{ runner.temp }}/dry-run-key
 
       - name: Use the throwaway signing key
-        if: needs.prepare.outputs.dry_run == 'true'
+        if: needs.prepare.outputs.dry_run == 'true' && needs.prepare.outputs.github_only != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -317,7 +351,7 @@ jobs:
           } >> "${GITHUB_ENV}"
 
       - name: Use the release signing key
-        if: needs.prepare.outputs.dry_run != 'true'
+        if: needs.prepare.outputs.dry_run != 'true' && needs.prepare.outputs.github_only != 'true'
         shell: bash
         run: |
           echo "UPDATER_PUBKEY=crates/kwikpaste-updater/pubkey.txt" >> "${GITHUB_ENV}"
@@ -327,12 +361,12 @@ jobs:
       # 跨版本不变，更新后辅助功能授权仍有效（ad-hoc 签名的指定要求是 cdhash，每次更新都失效）。
       # 干跑现生成一次性证书，不读 secrets。tauri 的 APPLE_CERTIFICATE 只认 Apple 证书，所以自己导入钥匙串。
       - name: Generate a throwaway macOS certificate
-        if: runner.os == 'macOS' && needs.prepare.outputs.dry_run == 'true'
+        if: runner.os == 'macOS' && needs.prepare.outputs.dry_run == 'true' && needs.prepare.outputs.github_only != 'true'
         shell: bash
         run: bash scripts/release/macos-signing-cert.sh "${RUNNER_TEMP}/macos-cert"
 
       - name: Use the release macOS certificate
-        if: runner.os == 'macOS' && needs.prepare.outputs.dry_run != 'true'
+        if: runner.os == 'macOS' && needs.prepare.outputs.dry_run != 'true' && needs.prepare.outputs.github_only != 'true'
         shell: bash
         env:
           MACOS_SIGNING_CERTIFICATE: ${{ secrets.MACOS_SIGNING_CERTIFICATE }}
@@ -349,7 +383,7 @@ jobs:
           printf '%s' "${MACOS_SIGNING_CERTIFICATE_PASSWORD}" > "${RUNNER_TEMP}/macos-cert/password.txt"
 
       - name: Import the macOS certificate
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && needs.prepare.outputs.github_only != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -368,20 +402,28 @@ jobs:
 
       # macOS：CI=false 时 dmg 才做 Finder 布局（与 release.yml 一致）。
       - name: Package (dry run)
-        if: needs.prepare.outputs.dry_run == 'true'
+        if: needs.prepare.outputs.dry_run == 'true' && needs.prepare.outputs.github_only != 'true'
         shell: bash
         env:
           CI: ${{ runner.os == 'macOS' && 'false' || 'true' }}
         run: node scripts/release/package-native.mjs --target ${{ matrix.target }} --out dist --features production-identity ${PUBKEY_ARGS}
 
       - name: Package
-        if: needs.prepare.outputs.dry_run != 'true'
+        if: needs.prepare.outputs.dry_run != 'true' && needs.prepare.outputs.github_only != 'true'
         shell: bash
         env:
           CI: ${{ runner.os == 'macOS' && 'false' || 'true' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: node scripts/release/package-native.mjs --target ${{ matrix.target }} --out dist --features production-identity
+
+      - name: Package (GitHub only, no updater signatures)
+        if: needs.prepare.outputs.github_only == 'true'
+        shell: bash
+        env:
+          CI: ${{ runner.os == 'macOS' && 'false' || 'true' }}
+          APPLE_SIGNING_IDENTITY: "-"
+        run: node scripts/release/package-native.mjs --target ${{ matrix.target }} --out dist --features production-identity --no-sign
 
       # 资产名、.sig 验签、便携包结构、.app.tar.gz 结构与 Info.plist、e2e-overrides 哨兵、安装包体积预算。
       - name: Check the packages
@@ -393,7 +435,11 @@ jobs:
           if [[ "${RUNNER_OS}" == "Windows" ]]; then
             exe="${exe}.exe"
           fi
-          node scripts/ci/check-native-artifacts.mjs dist --version "${VERSION}" --pubkey "${UPDATER_PUBKEY}" --exe "${exe}"
+          signature_args=(--unsigned)
+          if [[ "${GITHUB_ONLY}" != "true" ]]; then
+            signature_args=(--pubkey "${UPDATER_PUBKEY}")
+          fi
+          node scripts/ci/check-native-artifacts.mjs dist --version "${VERSION}" "${signature_args[@]}" --exe "${exe}"
 
       - name: Check the dmg
         if: runner.os == 'macOS'
@@ -409,7 +455,7 @@ jobs:
           codesign -dv --verbose=2 "${app}" 2>&1
           requirement="$(codesign -d -r- "${app}" 2>&1 | grep '^designated => ')"
           echo "${requirement}"
-          if [[ "${requirement}" != *'identifier "com.fastthree.kwikpaste" and certificate '* ]]; then
+          if [[ "${GITHUB_ONLY}" != "true" && "${requirement}" != *'identifier "com.fastthree.kwikpaste" and certificate '* ]]; then
             echo "::error::The designated requirement is not identifier + certificate; Accessibility grants would not survive updates."
             exit 1
           fi
@@ -421,7 +467,7 @@ jobs:
         run: node scripts/release/package-native.mjs --target ${{ matrix.target }} --out dist-test --identity test --os-gate-test --no-sign
 
       - name: Upload packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: native-${{ matrix.target }}
           path: dist/KwikPaste_*
@@ -430,7 +476,7 @@ jobs:
 
       - name: Upload test packages
         if: matrix.target == 'x86_64-pc-windows-msvc'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: install-test-${{ matrix.target }}
           path: dist-test
@@ -438,7 +484,7 @@ jobs:
           retention-days: 7
 
       - name: Upload to the draft release
-        if: needs.prepare.outputs.dry_run != 'true'
+        if: needs.prepare.outputs.dry_run != 'true' && needs.prepare.outputs.github_only != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
@@ -452,18 +498,18 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - name: Checkout scripts
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           sparse-checkout: scripts
 
       - name: Download packages
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: native-x86_64-pc-windows-msvc
           path: dist
 
       - name: Download test packages
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: install-test-x86_64-pc-windows-msvc
           path: dist-test
@@ -502,8 +548,31 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "KwikPaste exited with $($process.ExitCode)." }
           'The portable exe started and exited cleanly.'
 
+  publish-lite:
+    name: Verify packages and create Lite draft
+    if: needs.prepare.outputs.github_only == 'true' && needs.prepare.outputs.dry_run != 'true'
+    needs: [prepare, build, install-test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: dist
+          merge-multiple: true
+      - name: Validate all packages
+        run: node scripts/ci/check-native-artifacts.mjs dist --version "${{ needs.prepare.outputs.version }}" --unsigned
+      - name: Create verified draft at the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/publish-lite.mjs --dir dist
+
   manifest:
     name: Update manifest
+    if: needs.prepare.outputs.github_only != 'true'
     needs: [prepare, build, install-test]
     runs-on: ubuntu-latest
     env:
@@ -511,7 +580,7 @@ jobs:
       TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -519,26 +588,26 @@ jobs:
           node-version: 24
 
       - name: Download packages
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: native-*
           path: dist
           merge-multiple: true
 
       - name: Download release notes
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-notes
 
       - name: Download the throwaway signing key
-        if: needs.prepare.outputs.dry_run == 'true'
-        uses: actions/download-artifact@v4
+        if: needs.prepare.outputs.dry_run == 'true' && needs.prepare.outputs.github_only != 'true'
+        uses: actions/download-artifact@v8
         with:
           name: dry-run-key
           path: dry-run-key
 
       - name: Write latest-v2.json (dry run)
-        if: needs.prepare.outputs.dry_run == 'true'
+        if: needs.prepare.outputs.dry_run == 'true' && needs.prepare.outputs.github_only != 'true'
         shell: bash
         run: |
           node scripts/release/v2-manifest.mjs --version "${VERSION}" --dir dist --pubkey dry-run-key/dry-run.key.pub \
@@ -546,7 +615,7 @@ jobs:
             --notes release-body.md --out latest-v2.json
 
       - name: Write latest-v2.json
-        if: needs.prepare.outputs.dry_run != 'true'
+        if: needs.prepare.outputs.dry_run != 'true' && needs.prepare.outputs.github_only != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
@@ -572,7 +641,7 @@ jobs:
           gh release upload "${TAG_NAME}" latest-v2.json --clobber
 
       - name: Upload latest-v2.json
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: latest-v2
           path: latest-v2.json

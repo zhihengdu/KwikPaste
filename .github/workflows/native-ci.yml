@@ -85,7 +85,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node
         uses: actions/setup-node@v6
@@ -191,10 +191,10 @@ jobs:
 
   core-macos:
     name: Core, OS and updater tests (macOS)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@1.96.0
@@ -219,10 +219,10 @@ jobs:
       matrix:
         include:
           - label: macOS Apple Silicon
-            os: macos-latest
+            os: macos-15
             target: aarch64-apple-darwin
           - label: macOS Intel
-            os: macos-latest
+            os: macos-15-intel
             target: x86_64-apple-darwin
           - label: Windows x64
             os: windows-latest
@@ -233,7 +233,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@1.96.0
@@ -295,7 +295,7 @@ jobs:
           echo "size: $(stat -f %z "${bin}") bytes"
 
       - name: Upload
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: KwikPaste-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/KwikPaste${{ runner.os == 'Windows' && '.exe' || '' }}
@@ -316,7 +316,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # 打包时编译安装器外壳（目标架构）和 pack（构建机）。
       - name: Setup Rust
@@ -325,7 +325,7 @@ jobs:
           targets: ${{ matrix.target }}
 
       - name: Download
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: KwikPaste-${{ matrix.target }}
           path: target/${{ matrix.target }}/release
@@ -361,10 +361,10 @@ jobs:
       matrix:
         include:
           - label: macOS Apple Silicon
-            os: macos-latest
+            os: macos-15
             target: aarch64-apple-darwin
-          - label: macOS Intel (Rosetta)
-            os: macos-latest
+          - label: macOS Intel
+            os: macos-15-intel
             target: x86_64-apple-darwin
           - label: Windows x64
             os: windows-latest
@@ -375,7 +375,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Download
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: KwikPaste-${{ matrix.target }}
 
@@ -414,7 +414,7 @@ jobs:
 
       - name: Checkout probe scripts
         if: matrix.target == 'x86_64-pc-windows-msvc'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: source
           sparse-checkout: tools/platform-probes
@@ -425,9 +425,22 @@ jobs:
         shell: pwsh
         run: powershell -NoProfile -ExecutionPolicy Bypass -File source/tools/platform-probes/panel-invariants.ps1 -Exe ./KwikPaste.exe -Rounds 20
 
+      - name: WARP device recovery on Windows x64
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File source/tools/platform-probes/device-loss.ps1 -Exe ./KwikPaste.exe -Renderer software
+
+      - name: Measure WARP idle CPU and hidden resources
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File source/tools/platform-probes/vsync-idle.ps1 -Exe ./KwikPaste.exe -Renderer software -Seconds 10 -Reps 3 -IdleSeconds 0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File source/tools/platform-probes/memory.ps1 -Exe ./KwikPaste.exe -Renderer software -Records 1000 -HiddenSeconds 120
+
       - name: Upload panel probe results
-        if: failure() && matrix.target == 'x86_64-pc-windows-msvc'
-        uses: actions/upload-artifact@v4
+        if: always() && matrix.target == 'x86_64-pc-windows-msvc'
+        uses: actions/upload-artifact@v7
         with:
           name: panel-invariants-${{ matrix.target }}
           path: source/tools/platform-probes/results

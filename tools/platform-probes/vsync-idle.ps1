@@ -12,7 +12,8 @@ param(
     [string]$Exe = '',
     [int]$Seconds = 10,
     [int]$Reps = 3,
-    [int]$IdleSeconds = 30
+    [int]$IdleSeconds = 30,
+    [ValidateSet('auto', 'hardware', 'software')][string]$Renderer = 'auto'
 )
 
 . "$PSScriptRoot\common.ps1"
@@ -68,7 +69,7 @@ Assert-Desktop -IdleSeconds $IdleSeconds
 $app = $null
 $all = @()
 try {
-    $app = Start-ProbeApp $Exe $results
+    $app = Start-ProbeApp $Exe $results -Arguments @("--renderer=$Renderer")
     Note ("app pid {0} panel hwnd 0x{1:X} exe {2}" -f $app.Process.Id, $app.Hwnd.ToInt64(), $Exe)
     Start-Sleep -Seconds 3
     $all += Measure-Phase $app 'A hidden, never shown'
