@@ -491,7 +491,9 @@ impl Render for DragPreview {
             .border_1()
             .border_color(tokens.accent.solid)
             .bg(tokens.surface.raised)
-            .shadow(tokens.shadow.overlay.to_vec())
+            .when(!crate::platform::software_renderer(), |view| {
+                view.shadow(tokens.shadow.overlay.to_vec())
+            })
             .kp_text(TextSize::Sm)
             .text_color(tokens.text.primary)
             .child(

@@ -877,7 +877,9 @@ fn segment(key: &str, selected: bool, cx: &App) -> Stateful<Div> {
             if selected {
                 segment
                     .bg(thumb)
-                    .shadow(tokens.shadow.card.to_vec())
+                    .when(!crate::platform::software_renderer(), |view| {
+                        view.shadow(tokens.shadow.card.to_vec())
+                    })
                     .text_color(tokens.text.primary)
             } else {
                 segment

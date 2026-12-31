@@ -162,7 +162,9 @@ impl Render for SwitchHint {
                     .p(theme::px_rems(PADDING))
                     .rounded(radius::LG)
                     .bg(tokens.surface.overlay)
-                    .shadow(tokens.shadow.float())
+                    .when(!crate::platform::software_renderer(), |view| {
+                        view.shadow(tokens.shadow.float())
+                    })
                     .text_color(tokens.text.primary)
                     .kp_text(TextSize::Sm)
                     .on_mouse_down(

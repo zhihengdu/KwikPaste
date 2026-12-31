@@ -861,7 +861,9 @@ impl ImageViewer {
             .p(space(1.))
             .rounded(radius::LG)
             .bg(tokens.surface.overlay)
-            .shadow(tokens.shadow.float())
+            .when(!crate::platform::software_renderer(), |view| {
+                view.shadow(tokens.shadow.float())
+            })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(zoom)
             .child(transform)
@@ -898,7 +900,9 @@ impl ImageViewer {
                 div()
                     .rounded(radius::MD)
                     .bg(tokens.surface.overlay)
-                    .shadow(tokens.shadow.float())
+                    .when(!crate::platform::software_renderer(), |view| {
+                        view.shadow(tokens.shadow.float())
+                    })
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(self.icon_button(
                         id,

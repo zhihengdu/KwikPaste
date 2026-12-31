@@ -190,7 +190,7 @@ pub fn card(
                 .rounded(radius::LG)
         })
         .when_some(highlight, |frame, highlight| frame.bg(highlight))
-        .when(lifted, |frame| {
+        .when(lifted && !crate::platform::software_renderer(), |frame| {
             frame.rounded(radius::LG).shadow(tokens.shadow.float())
         });
 
@@ -273,7 +273,9 @@ pub fn card(
                         .border_1()
                         .border_color(tokens.border.default)
                         .bg(tokens.surface.overlay)
-                        .shadow(tokens.shadow.card.to_vec())
+                        .when(!crate::platform::software_renderer(), |row| {
+                            row.shadow(tokens.shadow.card.to_vec())
+                        })
                         .opacity(effects.actions)
                         .child(actions),
                 )

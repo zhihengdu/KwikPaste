@@ -11,18 +11,18 @@
 |CTX-001|P0|DONE|恢复上下文并建立接力|
 |OFFLINE-001|P0|COMMITTED|删除生产联网服务、调用、设置/UI，保留安装迁移|
 |OFFLINE-002|P0|COMMITTED|审计四目标和残留，生产依赖守卫|
-|DEV-001|P1|TESTED|新装纯文本、旧值兼容、读取源头验证|
-|DEV-002|P1|TESTED|规则矩阵、补缺、敏感保护和提示|
-|RULE-001|P1|TESTED|匹配预算、超限决策与测试一致性|
-|WIN-002|P1|TODO|实际渲染器与恢复诊断|
-|WIN-001|P1|TODO|软件渲染成本、恢复、焦点与探针|
-|MAC-001|P1|TODO|Info/Debug 下 60/300 秒回收与取消|
+|DEV-001|P1|COMMITTED|新装纯文本、旧值兼容、读取源头验证|
+|DEV-002|P1|COMMITTED|规则矩阵、补缺、敏感保护和提示|
+|RULE-001|P1|COMMITTED|匹配预算、超限决策与测试一致性|
+|WIN-002|P1|IMPLEMENTED|实际渲染器与恢复诊断|
+|WIN-001|P1|IMPLEMENTED|软件渲染成本、恢复、焦点与探针|
+|MAC-001|P1|IMPLEMENTED|Info/Debug 下 60/300 秒回收与取消|
 |CLIP-001|P2|IN_PROGRESS|先测纯文本副本再优化|
 |DB-001|P2|IN_PROGRESS|release 1k/10k/50k 搜索与写入|
-|PERF-001|P1|TODO|循环窗口、空库、混合库资源|
-|PERF-002|P1|TODO|空闲任务/CPU/唤醒|
-|PERF-003|P2|TODO|隐藏取消及读取范围复核|
-|DATA-001|P0|TESTED|合成旧配置/历史/备份恢复回归|
+|PERF-001|P1|IN_PROGRESS|循环窗口、空库、混合库资源|
+|PERF-002|P1|IN_PROGRESS|空闲任务/CPU/唤醒|
+|PERF-003|P2|IN_PROGRESS|隐藏取消及读取范围复核|
+|DATA-001|P0|COMMITTED|合成旧配置/历史/备份恢复回归|
 |CI-001|P0|TODO|平台独立冒烟与安装、保留总门禁|
 |OFFLINE-003|P1|TODO|Windows 离线探针及断网实测边界|
 |DOC-001|P1|TODO|上下文、README、双语版本/性能与验收文档|
@@ -45,3 +45,5 @@
 - 10:27 DEV-002/RULE-001 IMPLEMENTED：追加 5 项（分支、端口、配置、正则特征、相对路径）；统一 capture 与测试，超限/执行失败时未解决的排除和敏感规则拒收，纯文本模拟上限 10 MiB，原 13 个规则测试通过。release profile_text_buffers 测到 1 KiB/256 KiB/1 MiB/4 MiB 均有三个同容量缓冲，均未复用。补边界与敏感 FTS 回归，复核路径存在性隐式网络风险。
 - 10:31 workspace 测试发现 CoreSource UI 合成库也需显式开启媒体（缺 image record）；clippy 已通过。修复该夹具并复测。
 - 10:33 cargo test --locked --workspace 再跑通过 App 203/Core 471（6 ignored，含新探针）及旧数据/备份契约。补了大文本前等后、UTF-8、长 JSON/日志/单行代码、10 MiB、禁用及无效、优先级、拒收与搜索回归；路径子类型改纯语法，不对任意路径做 exists；富文本内嵌先限临时目录。准备第二提交（app 规则 UI、本地化及自测，core clipboard/settings、夹具与回归）；bench.rs 留下一阶段。
+- 10:36 3f5c67e 已提交未推送，索引空，bench.rs 未暂存。开始 WIN-001/002、MAC-001、PERF-001/002/003。GPUI 已导出 software_renderer 和 device_loss_status，有界 8 次；沿用原接口，避免 vendor 变更。
+- 10:40 app platform/{mod,watchdog,trim}、selftest：初始化/恢复真实后端分状态日志、WARP 切换后沿用低资源材质、主视图降低阴影；Mac 60/300 先回收并独立记录自测字节，增加 Info 探针。现有 GPUI 19 补丁 vendor --check 通过，无 vendor 变更。macOS clippy 通过；Windows cfg 待 CI。准备平台提交。

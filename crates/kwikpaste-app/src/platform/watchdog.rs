@@ -29,6 +29,8 @@ pub fn serve(cx: &mut App) {
         std::env::var_os("GPUI_DISABLE_DIRECT_COMPOSITION").is_some(),
     );
 
+    #[cfg(target_os = "windows")]
+    let mut software = super::software_renderer();
     let requests = health::restart_requests();
     cx.spawn(async move |cx: &mut AsyncApp| {
         if let Ok(restart) = requests.recv().await {
@@ -40,6 +42,14 @@ pub fn serve(cx: &mut App) {
     cx.spawn(async move |cx: &mut AsyncApp| {
         loop {
             cx.background_executor().timer(CHECK_INTERVAL).await;
+            #[cfg(target_os = "windows")]
+            if software != super::software_renderer() {
+                // 设备恢复可能把已打开的窗口从硬件切到 WARP。仅切换时重套材质和动画。
+                software = super::software_renderer();
+                cx.update(|cx| {
+                    super::system::init(cx);
+                });
+            }
             if !render_ok("periodic check") {
                 break;
             }
@@ -67,6 +77,8 @@ pub fn serve(cx: &mut App) {
 
 /// 渲染是否正常；不正常时要求有序重启并返回 `false`（调用方不要再显示面板）。
 pub fn render_ok(source: &str) -> bool {
+    #[cfg(target_os = "windows")]
+    report_recovery(gpui_windows::device_loss_status());
     let problem = if !render_thread_alive() {
         "the vsync thread is not running"
     } else if device_recovery_failing() {
@@ -144,6 +156,7 @@ pub fn simulate_device_lost(failed_attempts: u32, cx: &mut App) {
                     .timer(Duration::from_millis(100))
                     .await;
                 let status = gpui_windows::device_loss_status();
+                report_recovery(status);
                 if status.recoveries > before.recoveries {
                     // 恢复后的强制重绘在 200 ms 之后。
                     cx.background_executor()
@@ -190,4 +203,84 @@ fn restart_now(cx: &mut App, restart: &Restart) {
         log::error!("the restarted instance could not be started: {err}");
     }
     cx.quit();
+}
+
+#[cfg(target_os = "windows")]
+use diagnostics::report_recovery;
+#[cfg(target_os = "windows")]
+pub(super) use diagnostics::{record_request, renderer_failed, renderer_started};
+
+/// 在应用的日志 target 记录已创建的设备，避免 GPUI 的 Info 被文件日志过滤。
+#[cfg(target_os = "windows")]
+mod diagnostics {
+    use gpui_windows::DeviceLossStatus;
+    use kwikpaste_core::settings::Renderer;
+    use std::sync::{Mutex, OnceLock};
+
+    static REQUEST: OnceLock<Renderer> = OnceLock::new();
+    static INITIAL_SOFTWARE: OnceLock<bool> = OnceLock::new();
+    static LAST: Mutex<Option<DeviceLossStatus>> = Mutex::new(None);
+
+    pub(crate) fn record_request(mode: Renderer) {
+        let _ = REQUEST.set(mode);
+    }
+
+    fn requested() -> &'static str {
+        match REQUEST.get().copied().unwrap_or_default() {
+            Renderer::Hardware => "hardware",
+            Renderer::Auto => "auto",
+            Renderer::Software => "software",
+        }
+    }
+
+    pub(crate) fn renderer_failed() {
+        log::error!(
+            "requested_renderer={} actual_renderer=unavailable software_renderer=unknown fallback_reason=initialization_failed device_recovery_result=not_started",
+            requested()
+        );
+    }
+
+    /// 只有平台创建成功后才读取 GPUI 实际选中的设备标志。
+    pub(crate) fn renderer_started() {
+        let _ = INITIAL_SOFTWARE.set(gpui_windows::software_renderer());
+        report_recovery(gpui_windows::device_loss_status());
+    }
+
+    /// 复用既有看门狗及自测检查，状态不变时不写入日志，不增加轮询。
+    pub(super) fn report_recovery(status: DeviceLossStatus) {
+        let mut last = LAST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *last == Some(status) {
+            return;
+        }
+        let result = if status.failing {
+            "failed"
+        } else if status.losses == 0 {
+            "not_needed"
+        } else if last.is_some_and(|old| old.recoveries == status.recoveries) {
+            "recovering"
+        } else {
+            "recovered"
+        };
+        *last = Some(status);
+        let software = gpui_windows::software_renderer();
+        let actual = if software { "software" } else { "hardware" };
+        let reason = if !software || requested() != "auto" {
+            "none"
+        } else if crate::selftest::enabled("--selftest-no-hardware") {
+            "simulated_no_hardware"
+        } else if INITIAL_SOFTWARE.get() == Some(&false) {
+            "device_recovery"
+        } else {
+            "no_usable_hardware"
+        };
+        log::info!(
+            "requested_renderer={} actual_renderer={actual} software_renderer={software} fallback_reason={reason} device_recovery_result={result} losses={} recoveries={} recovery_ms={}",
+            requested(),
+            status.losses,
+            status.recoveries,
+            status.last_recovery_ms
+        );
+    }
 }

@@ -213,7 +213,13 @@ pub fn init_logging() {
         return;
     }
     if log::set_boxed_logger(Box::new(StderrLogger)).is_ok() {
-        log::set_max_level(log::LevelFilter::Debug);
+        let info =
+            enabled(PLATFORM) && std::env::var_os("KWIKPASTE_PROBE_INFO").is_some_and(|v| v == "1");
+        log::set_max_level(if info {
+            log::LevelFilter::Info
+        } else {
+            log::LevelFilter::Debug
+        });
     }
 }
 

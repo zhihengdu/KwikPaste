@@ -45,25 +45,31 @@ fn schedule(cx: &mut App) {
             log::warn!("could not trim the working set: {err}");
         }
         #[cfg(target_os = "macos")]
-        log::debug!(
-            "returned {} KiB of free heap to the system",
-            kwikpaste_os::mac::release_free_heap() / 1024
-        );
-        #[cfg(target_os = "macos")]
         {
+            release_heap("idle");
             cx.background_executor()
                 .timer(DEEP_IDLE_DELAY - IDLE_DELAY)
                 .await;
             if any_visible() {
                 return;
             }
-            log::debug!(
-                "deep idle returned {} KiB of free heap to the system",
-                kwikpaste_os::mac::release_free_heap() / 1024
-            );
+            release_heap("deep_idle");
         }
     });
     cx.default_global::<IdleTrim>().0 = Some(task);
+}
+
+/// 堆回收是独立操作；Info 构建不会求值 debug! 的参数。
+#[cfg(target_os = "macos")]
+fn release_heap(stage: &str) {
+    let released = kwikpaste_os::mac::release_free_heap();
+    log::debug!(
+        "{stage} returned {} KiB of free heap to the system",
+        released / 1024
+    );
+    if super::probe::enabled() {
+        super::probe::view_event(stage, &released.to_string());
+    }
 }
 
 fn any_visible() -> bool {

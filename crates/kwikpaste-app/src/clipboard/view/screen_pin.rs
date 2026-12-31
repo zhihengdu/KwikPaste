@@ -471,7 +471,9 @@ impl ScreenPin {
             .p(space(0.5))
             .rounded(radius::MD)
             .bg(tokens.surface.overlay)
-            .shadow(tokens.shadow.float())
+            .when(!crate::platform::software_renderer(), |view| {
+                view.shadow(tokens.shadow.float())
+            })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 Button::new("pin-zoom", format!("{:.0}%", zoom * 100.))
