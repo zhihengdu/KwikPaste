@@ -1,5 +1,4 @@
 //! 测试用的 core：临时目录、自带 runtime、内存剪贴板，不碰本机数据和剪贴板。
-//! 用开发环境：统计和公告默认不发，测试不会请求线上地址。
 
 use std::future::Future;
 use std::path::Path;

@@ -6,7 +6,6 @@
 use std::sync::LazyLock;
 
 use super::icons::PrefIcon;
-use kwikpaste_core::settings::paths::OFFLINE_MODE;
 use kwikpaste_core::settings::{
     ListDensity, ListStyle, PAUSE_IN_FULLSCREEN, Settings, TrayIconStyle,
 };
@@ -462,13 +461,6 @@ fn general_sections(portable: bool) -> Vec<Section> {
             )
             .path("appearance.language")
             .keywords(&["language", "locale", "english"]),
-            Setting::new("control.offlineMode", Control::Switch)
-                .path(OFFLINE_MODE)
-                .keywords(&[
-                    "offline", "network", "internet", "privacy", "update", "离线", "断网", "联网",
-                    "外网", "隐私",
-                ])
-                .advanced(),
         ],
     }];
     let mut permissions = vec![
@@ -1288,14 +1280,6 @@ fn about_sections() -> Vec<Section> {
         Section {
             id: "about",
             settings: vec![
-                Setting::new("about.website", Control::Action { danger: false })
-                    .keywords(&["website", "homepage", "download"]),
-                Setting::new("about.github", Control::Action { danger: false }).keywords(&[
-                    "github",
-                    "source",
-                    "repository",
-                    "open source",
-                ]),
                 Setting::new(
                     "control.reopenOnboarding",
                     Control::Action { danger: false },
@@ -1306,13 +1290,6 @@ fn about_sections() -> Vec<Section> {
         Section {
             id: "diagnostics",
             settings: vec![
-                Setting::new(
-                    "diagnostics.reportProblem",
-                    Control::Action { danger: false },
-                )
-                .keywords(&[
-                    "feedback", "bug", "report", "problem", "issue", "log", "反馈", "日志",
-                ]),
                 Setting::new("localData.logDirectory", Control::Action { danger: false })
                     .keywords(&["log", "diagnostic"]),
                 Setting::new(
@@ -1483,7 +1460,7 @@ mod tests {
             (TabId::About, "about", false)
         );
         assert_eq!(
-            find("diagnostics.reportProblem"),
+            find("localData.logDirectory"),
             (TabId::About, "diagnostics", false)
         );
         assert_eq!(tabs[7].sections[0].settings[0].id, "overview.dashboard");

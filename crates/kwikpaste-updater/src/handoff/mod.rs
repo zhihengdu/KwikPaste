@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(any(target_os = "windows", test))]
 use sha2::{Digest, Sha256};
 
-use crate::download::Package;
+use crate::package::Package;
 
 /// 交接文件名，放在启动锚点目录（`<bootstrap>/update-handoff.json`）。
 const HANDOFF_FILENAME: &str = "update-handoff.json";

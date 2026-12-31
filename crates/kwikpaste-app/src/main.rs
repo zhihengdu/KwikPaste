@@ -15,6 +15,7 @@ mod selftest;
 mod setup;
 #[cfg(target_os = "macos")]
 mod setup_mac;
+#[cfg(target_os = "windows")]
 mod update_toast;
 
 use gpui::{App, Application};
@@ -29,7 +30,6 @@ fn main() -> anyhow::Result<()> {
     if setup_mac::run_if_needed()? {
         return Ok(());
     }
-    platform::feedback::mark_started();
     if health::run_watchdog_if_requested() {
         return Ok(());
     }

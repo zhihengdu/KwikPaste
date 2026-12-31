@@ -6,7 +6,7 @@ use kwikpaste_os::single_instance::{self, Claim, Invocation, PrimaryInstance};
 
 use super::editing::EditTrigger;
 use super::panel::{PanelCommand, Trigger, TriggerSource};
-use super::{host, paste, probe, updater, watchdog};
+use super::{host, paste, probe, watchdog};
 use crate::{core_host, selftest};
 
 /// 传给正在运行的主实例，让它走和托盘「退出应用」相同的有序退出路径。
@@ -183,7 +183,7 @@ async fn handle_selftest(
                     update_settings(patch, cx).await;
                 } else if let Some(code) = arg.strip_prefix(selftest::HANDOFF) {
                     let code = code.parse().unwrap_or(0);
-                    cx.update(|cx| updater::rehearse_handoff(cx, code));
+                    rehearse_handoff(cx, code).await;
                 } else if let Some(id) = arg.strip_prefix(selftest::COPY_ITEM) {
                     let copied = cx.update(|cx| paste::copy(cx, id.to_owned(), false, true));
                     if let Err(err) = copied.await {
@@ -278,4 +278,32 @@ async fn update_settings(patch: &str, cx: &mut AsyncApp) {
     if let Err(err) = core.update_settings(patch).await {
         log::error!("selftest settings patch was rejected: {err}");
     }
+}
+
+static HANDOFF_EXIT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+pub(super) fn handoff_exit_code() -> i32 {
+    HANDOFF_EXIT.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// 仅平台自测：演练旧安装器接管前释放输入、托盘及单实例，不运行安装程序。
+async fn rehearse_handoff(cx: &mut AsyncApp, code: i32) {
+    cx.update(|cx| {
+        crate::health::suppress_watchdog_restart();
+        super::hotkey::unregister_all(cx);
+        super::request(cx, PanelCommand::Hide(Trigger::now(TriggerSource::Ui)));
+        #[cfg(target_os = "windows")]
+        {
+            kwikpaste_os::win::keyboard::stop();
+            kwikpaste_os::win::mouse::stop_outside_click();
+        }
+        super::tray::remove(cx);
+        release(cx);
+    });
+    probe::handoff_rehearsed();
+    cx.background_executor()
+        .timer(std::time::Duration::from_secs(2))
+        .await;
+    HANDOFF_EXIT.store(code, std::sync::atomic::Ordering::SeqCst);
+    cx.update(|cx| cx.quit());
 }

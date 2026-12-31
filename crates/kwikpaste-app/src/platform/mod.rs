@@ -34,7 +34,6 @@
 pub(crate) mod autostart;
 pub mod drag_out;
 mod editing;
-pub mod feedback;
 pub mod host;
 pub(crate) mod hotkey;
 mod instance;
@@ -55,7 +54,6 @@ mod trim;
 #[cfg(target_os = "macos")]
 #[path = "uninstall_mac.rs"]
 pub mod uninstall;
-pub(crate) mod updater;
 mod watchdog;
 pub mod window_drag;
 mod window_state;
@@ -218,7 +216,7 @@ const TAKE_OVER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5)
 /// 退出码：有序重启时为 70，更新交接要求的退出码次之，否则为 0。
 pub fn exit_code() -> i32 {
     match health::exit_code() {
-        0 => updater::exit_code(),
+        0 => instance::handoff_exit_code(),
         code => code,
     }
 }
@@ -407,7 +405,6 @@ pub fn start<V: Render>(
     settings::serve(cx, events);
     settings::apply_language(cx);
     let text_scale = system::init(cx);
-    updater::start(cx);
     if let Some(core) = core_host::core(cx) {
         window_state::migrate_legacy(core);
     }
@@ -479,12 +476,6 @@ pub fn start<V: Render>(
     }
     probe::follow_clipboard(cx);
     instance::serve(cx, launch.instance, launch.invocations, commands);
-    if selftest::enabled(selftest::UPDATER_UI) {
-        updater::selftest_update_window(cx);
-    }
-    if selftest::enabled(selftest::ANNOUNCEMENT) {
-        updater::selftest_announcement(cx);
-    }
     if selftest::enabled(selftest::CRASH_GAVE_UP)
         && let Some(core) = core_host::core(cx)
     {

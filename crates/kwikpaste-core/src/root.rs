@@ -23,7 +23,6 @@ use crate::db::{self, DatabaseState};
 use crate::env::{AppInfo, CoreOptions};
 use crate::error::{AppError, Result};
 use crate::events::{CoreEvent, EventSink};
-use crate::i18n::commands::{label, Key};
 use crate::paths::CorePaths;
 use crate::platform::{NoPlatformServices, PlatformServices};
 use crate::presenter::{
@@ -273,11 +272,6 @@ impl Core {
     /// 当前界面语言，Rust 侧文案（[`crate::i18n`]）据此取词。
     pub fn language(&self) -> Language {
         crate::i18n::current_language(&self.0.settings)
-    }
-
-    /// 离线模式开启时返回给用户看的错误；所有连外网的操作开头调用。
-    pub fn ensure_online(&self) -> Result<()> {
-        self.0.ensure_online()
     }
 
     /// 启动时读设置文件哪些字段没有采用原值。
@@ -667,18 +661,6 @@ impl CoreInner {
     /// 当前界面语言。
     pub(crate) fn language(&self) -> Language {
         crate::i18n::current_language(&self.settings)
-    }
-
-    pub(crate) fn offline(&self) -> bool {
-        self.settings.snapshot().general.offline_mode
-    }
-
-    pub(crate) fn ensure_online(&self) -> Result<()> {
-        if !self.offline() {
-            return Ok(());
-        }
-        let message = label(self.language(), Key::OfflineMode);
-        Err(AppError::Other(anyhow::anyhow!(message)))
     }
 }
 

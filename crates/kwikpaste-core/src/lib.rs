@@ -14,7 +14,6 @@ pub mod disk;
 pub mod env;
 pub mod error;
 pub mod events;
-pub mod feedback;
 pub mod i18n;
 pub mod imaging;
 pub mod legacy;

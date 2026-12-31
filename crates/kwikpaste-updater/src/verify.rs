@@ -11,12 +11,6 @@ use minisign_verify::{PublicKey, Signature};
 /// 生产公钥（base64 的 minisign 公钥文件）。
 const PRODUCTION_PUBLIC_KEY: &str = include_str!("../pubkey.txt");
 
-/// 本次运行用的公钥：默认是生产公钥；只有编进 `e2e-overrides` 时才能用环境变量换成测试公钥。
-pub(crate) fn public_key() -> String {
-    crate::overrides::var(crate::overrides::PUBLIC_KEY)
-        .unwrap_or_else(|| PRODUCTION_PUBLIC_KEY.trim().to_owned())
-}
-
 /// 用 `public_key`（base64 的公钥文件）校验 `data` 的 `signature`（base64 的签名文件），返回签名时的文件名。
 ///
 /// `tauri signer sign` 和 `tauri bundle` 写的 trusted comment 是 `timestamp:<秒>\tfile:<文件名>`，受全局签名
@@ -177,8 +171,5 @@ mod tests {
 
         assert_eq!(PRODUCTION_PUBLIC_KEY.trim(), expected);
         PublicKey::decode(&decode_text(PRODUCTION_PUBLIC_KEY).unwrap()).unwrap();
-        if !cfg!(feature = "e2e-overrides") {
-            assert_eq!(public_key(), expected);
-        }
     }
 }

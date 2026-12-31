@@ -30,6 +30,5 @@ pub fn label(key: Key) -> &'static str {
             "数据目录不能放在快贴的安装目录里，卸载或重装时可能被一并删除"
         }
         Key::StorageCustomUnavailable => "自定义数据目录当前不可用，请重新连接后重启快贴再更改目录",
-        Key::OfflineMode => "已开启离线模式，可在「偏好设置 → 通用 → 更多选项」里关闭",
     }
 }

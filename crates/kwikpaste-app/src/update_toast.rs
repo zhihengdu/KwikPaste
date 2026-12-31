@@ -1,18 +1,14 @@
 //! 静默更新时右下角的进度条：主屏工作区右下角，不激活、置顶、不进任务栏，前台全屏时不出现。
-//! 应用（下载、便携版和 macOS 换包）与安装器（`--setup /S /UPDATE`）共用，接力画同一条进度。
 
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Global, ImageSource,
     IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, img, point,
-    prelude::FluentBuilder as _, px, relative, size,
+    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, img, point, px,
+    relative, size,
 };
-#[cfg(target_os = "macos")]
-use kwikpaste_os::mac::trigger_pause::foreground_is_fullscreen;
-#[cfg(target_os = "windows")]
 use kwikpaste_os::win::trigger_pause::foreground_is_fullscreen;
 use kwikpaste_ui::KpStyled as _;
-use kwikpaste_ui::theme::{self, TextSize, radius, space};
+use kwikpaste_ui::theme::{self, TextSize, space};
 
 use crate::i18n::t_args;
 
@@ -41,8 +37,6 @@ impl Render for UpdateToast {
             .bg(tokens.surface.overlay)
             .border_1()
             .border_color(tokens.border.subtle)
-            // Windows 由 DWM 把整个窗口切成圆角；macOS 的窗口透明，这里自己画。
-            .when(cfg!(target_os = "macos"), |toast| toast.rounded(radius::LG))
             .text_color(tokens.text.primary)
             .kp_text(TextSize::Sm)
             .child(
@@ -87,8 +81,6 @@ impl Render for UpdateToast {
 struct Shown {
     handle: AnyWindowHandle,
     view: Entity<UpdateToast>,
-    /// Windows 是 HWND，macOS 是窗口号。
-    native: isize,
 }
 
 /// 当前的进度条；`suppressed` 表示这一轮遇到过全屏，收起（`None`）之前不再出现。
@@ -133,14 +125,6 @@ pub fn set(version: &str, progress: Option<f32>, cx: &mut App) {
     }
 }
 
-/// 进度条窗口的原生标识（Windows HWND、macOS 窗口号）；判断“有没有快贴窗口可见”时排除它。
-pub fn native_id(cx: &App) -> Option<isize> {
-    cx.try_global::<ToastState>()?
-        .shown
-        .as_ref()
-        .map(|shown| shown.native)
-}
-
 fn hide(cx: &mut App) {
     let state = cx.default_global::<ToastState>();
     state.suppressed = false;
@@ -168,11 +152,7 @@ fn open(version: &str, progress: f32, cx: &mut App) -> anyhow::Result<Shown> {
         is_resizable: false,
         is_minimizable: false,
         display_id: Some(display.id()),
-        window_background: if cfg!(target_os = "macos") {
-            WindowBackgroundAppearance::Transparent
-        } else {
-            WindowBackgroundAppearance::Opaque
-        },
+        window_background: WindowBackgroundAppearance::Opaque,
         ..Default::default()
     };
     let version = SharedString::from(version.to_owned());
@@ -181,24 +161,12 @@ fn open(version: &str, progress: f32, cx: &mut App) -> anyhow::Result<Shown> {
         native = Some(native::install(window, cx));
         cx.new(|_| UpdateToast { version, progress })
     })?;
-    let native = match native.ok_or_else(|| anyhow::anyhow!("the toast window was not built"))? {
-        Ok(native) => native,
-        Err(err) => {
-            // 已经显示出来的窗口不留在屏幕上。
-            let _ = handle.update(cx, |_, window, _| window.remove_window());
-            return Err(err);
-        }
-    };
-    #[cfg(target_os = "macos")]
-    handle.update(cx, |_, window, cx| {
-        kwikpaste_ui::set_root_translucent(window, true, cx)
-    })?;
-
-    Ok(Shown {
-        handle,
-        view,
-        native,
-    })
+    if let Err(err) = native.ok_or_else(|| anyhow::anyhow!("the toast window was not built"))? {
+        // 已经显示出来的窗口不留在屏幕上。
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
+        return Err(err);
+    }
+    Ok(Shown { handle, view })
 }
 
 #[cfg(target_os = "windows")]
@@ -208,7 +176,7 @@ mod native {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
     /// 点击不夺前台、DWM 圆角；首帧画好前先隐藏，免得露出一块空窗框。
-    pub fn install(window: &mut Window, cx: &mut App) -> anyhow::Result<isize> {
+    pub fn install(window: &mut Window, cx: &mut App) -> anyhow::Result<()> {
         let handle = HasWindowHandle::window_handle(window)
             .map_err(|err| anyhow!("toast window handle: {err:?}"))?;
         let RawWindowHandle::Win32(handle) = handle.as_raw() else {
@@ -218,26 +186,6 @@ mod native {
         kwikpaste_os::win::set_no_activate(hwnd);
         kwikpaste_os::win::material::set_round_corners(hwnd);
         crate::platform::reveal_after_first_frame(window, cx, |_, _| {});
-        Ok(hwnd)
-    }
-}
-
-#[cfg(target_os = "macos")]
-mod native {
-    use anyhow::{anyhow, bail};
-    use gpui::{App, Window};
-    use kwikpaste_os::mac::panel::Panel;
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-
-    /// 鼠标穿透、不随应用失活隐藏；透明底由调用方在 `Root` 建好后设置。
-    pub fn install(window: &mut Window, _cx: &mut App) -> anyhow::Result<isize> {
-        let handle = HasWindowHandle::window_handle(window)
-            .map_err(|err| anyhow!("toast window handle: {err:?}"))?;
-        let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-            bail!("not an AppKit window");
-        };
-        // SAFETY: GPUI 的窗口视图在窗口存活期间有效，这里只在建窗回调里用一次。
-        let panel = unsafe { Panel::from_raw(handle.ns_view) };
-        Ok(panel.install_toast()?)
+        Ok(())
     }
 }

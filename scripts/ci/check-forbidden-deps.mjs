@@ -1,10 +1,5 @@
-// Checks that no release target of the native workspace pulls in rustls, ring or removed Lite services.
-//
-// TLS goes through the system (SChannel on Windows, Security.framework on macOS): reqwest is used with
-// default features off plus native-tls. rustls with ring (or aws-lc-rs) would add about 1 MB to the
-// installer, and it sneaks in easily through a dependency's default features. `cargo tree` only
-// resolves the graph, so all four targets are checked from one machine without building anything.
-//
+// Production is the shipped app + local setup, not every platform in Cargo.lock.
+// GPUI uses http types and a NullHttpClient. smol depends on async-net; neither is a transport here.
 // Usage: node scripts/ci/check-forbidden-deps.mjs
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
@@ -31,65 +26,101 @@ const FORBIDDEN = [
   "kwikpaste-ext-screenshot",
 ];
 
-const say = (line) => {
-  process.stdout.write(`${line}\n`);
-};
+const RUNTIME_ONLY = [
+  "kwikpaste-updater",
+  "reqwest",
+  "hyper",
+  "hyper-util",
+  "hyper-tls",
+  "native-tls",
+  "tokio-native-tls",
+  "tokio-rustls",
+  "ureq",
+  "curl",
+  "isahc",
+  "surf",
+  "tungstenite",
+  "tokio-tungstenite",
+  "hickory-resolver",
+  "mdns",
+  "ort",
+  "ort-sys",
+  "tract-onnx",
+  "tesseract",
+  "sentry",
+  "opentelemetry",
+  "webrtc",
+  "libmdns",
+];
 
-/**
- * Returns the inverted dependency tree of `krate` on `target`, or an empty string when nothing uses it.
- */
-const dependents = (target, krate) => {
+/** Resolve exact names even when different versions are present in the lock file. */
+const graph = (target, edges, roots) => {
   const result = spawnSync(
     "cargo",
     [
       "tree",
       "--locked",
-      "--workspace",
       "--target",
       target,
-      "--invert",
-      krate,
       "--edges",
-      "normal,build,dev",
+      edges,
+      "--prefix",
+      "none",
+      ...roots,
     ],
     { cwd: ROOT, encoding: "utf8" },
   );
-
-  if (result.status !== 0) {
-    // Not in the lock file at all: nothing can depend on it.
-    if (result.stderr.includes("did not match any packages")) {
-      return "";
-    }
-
-    throw new Error(
-      `cargo tree failed for ${krate} on ${target}:\n${result.stderr}`,
-    );
-  }
-
-  return result.stdout.trim();
+  if (result.status !== 0)
+    throw new Error(`cargo tree failed for ${target}: ${result.stderr}`);
+  return new Set(
+    result.stdout
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => line.split(" ")[0]),
+  );
 };
 
-let failed = false;
-
 for (const target of TARGETS) {
-  for (const krate of FORBIDDEN) {
-    const tree = dependents(target, krate);
-
-    if (tree === "") {
-      say(`ok  ${target}  no ${krate}`);
-      continue;
-    }
-
-    failed = true;
-    say(`::error::${krate} is in the dependency graph of ${target}:`);
-    say(tree);
+  const runtime = graph(target, "normal", [
+    "-p",
+    "kwikpaste-app",
+    "--features",
+    "kwikpaste-app/production-identity",
+    ...(target.includes("windows") ? ["-p", "kwikpaste-setup"] : []),
+  ]);
+  const build = graph(target, "normal,build", ["--workspace"]);
+  const tests = graph(target, "normal,build,dev", ["--workspace"]);
+  // Keep existing workspace-wide exclusions, but do not ban a release tool for using HTTP.
+  const offenders = [
+    ...FORBIDDEN.filter((name) => tests.has(name)),
+    ...RUNTIME_ONLY.filter((name) => runtime.has(name)),
+    ...[...runtime].filter((name) => name.startsWith("kwikpaste-ext-")),
+  ];
+  process.stdout.write(
+    `${target}: runtime=${runtime.size}, with workspace/build=${build.size}, with dev=${tests.size}\n`,
+  );
+  if (offenders.length) {
+    process.stderr.write(
+      `::error::${target} forbidden dependencies: ${offenders.join(", ")}\n`,
+    );
+    process.exitCode = 1;
   }
 }
 
-if (failed) {
-  process.exit(1);
-}
-
-say(
-  `${FORBIDDEN.join(" and ")} stay out of all ${TARGETS.length} release targets.`,
+// smol/GPUI expose networking APIs transitively; fail on direct use even without a new dependency.
+const calls = spawnSync(
+  "git",
+  [
+    "grep",
+    "-nE",
+    "(TcpListener|TcpStream|UdpSocket|ToSocketAddrs|lookup_host|with_http_client|set_http_client|http_client\\(|WinHttp[A-Z]|InternetOpen[A-Z]|KWIKPASTE_UPDATE_(URL|PUBLIC_KEY|ENDPOINT)|paste\\.fastthree\\.com/api/|dl\\.fastthree\\.com/kwikpaste)",
+    "--",
+    "crates/*/src/*.rs",
+  ],
+  { cwd: ROOT, encoding: "utf8" },
 );
+if (calls.status !== 1) {
+  throw new Error(
+    `Review native network calls:\n${calls.stdout}${calls.stderr}`,
+  );
+}

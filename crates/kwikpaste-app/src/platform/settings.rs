@@ -44,9 +44,7 @@ pub fn serve(cx: &mut App, events: Receiver<CoreEvent>) {
         crate::clipboard::view::rebind(&core.settings().shortcuts, cx);
     }
     cx.on_app_quit(|cx| {
-        let core = core_host::core(cx)
-            .filter(|_| !core_host::is_shut_down())
-            .cloned();
+        let core = core_host::core(cx).cloned();
         async move {
             if let Some(core) = core
                 && let Err(err) = core.shutdown().await

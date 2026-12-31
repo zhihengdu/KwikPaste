@@ -78,7 +78,7 @@ pub(crate) fn extract_binary(package: &[u8]) -> anyhow::Result<Vec<u8>> {
         .by_index(index)
         .context("failed to read portable package entry")?;
     let size = entry.size();
-    let binary = crate::download::read_entry(entry, size)
+    let binary = crate::package::read_entry(entry, size)
         .context("failed to extract executable from portable package")?;
 
     if !binary.starts_with(b"MZ") {

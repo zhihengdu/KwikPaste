@@ -67,5 +67,60 @@ fn schedule(cx: &mut App) {
 }
 
 fn any_visible() -> bool {
-    super::panel::is_shown() || super::updater::any_app_window_visible()
+    super::panel::is_shown() || any_app_window_visible()
+}
+
+/// 枚举本进程的原生顶层窗口，覆盖 GPUI 窗口以及后台线程打开的系统对话框。
+#[cfg(target_os = "windows")]
+fn any_app_window_visible() -> bool {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowThreadProcessId, IsWindowVisible,
+    };
+
+    struct Search {
+        visible: bool,
+    }
+
+    unsafe extern "system" fn visit(window: HWND, data: LPARAM) -> i32 {
+        // SAFETY: data 指向本次同步枚举期间存活的 Search。
+        let search = unsafe { &mut *(data as *mut Search) };
+        let mut process = 0;
+        // SAFETY: EnumWindows 提供有效窗口，输出指针指向栈上的 u32。
+        unsafe { GetWindowThreadProcessId(window, &mut process) };
+        if process == std::process::id() && unsafe { IsWindowVisible(window) } != 0 {
+            search.visible = true;
+        }
+        1
+    }
+
+    let mut search = Search { visible: false };
+    // SAFETY: 回调不保留指针，search 在同步枚举完成前一直有效。
+    if unsafe { EnumWindows(Some(visit), (&mut search as *mut Search) as LPARAM) } == 0 {
+        log::warn!(
+            "could not enumerate application windows: {}",
+            std::io::Error::last_os_error()
+        );
+        return true;
+    }
+    search.visible
+}
+
+/// 在主线程查询 NSApplication 的全部窗口，包含 NSAlert、面板及编辑器；状态栏图标自己的
+/// `NSStatusBarWindow` 一直可见，不算。
+#[cfg(target_os = "macos")]
+fn any_app_window_visible() -> bool {
+    use objc2::runtime::{AnyClass, NSObjectProtocol};
+
+    let Some(main_thread) = objc2::MainThreadMarker::new() else {
+        log::warn!("application visibility was queried off the main thread");
+        return true;
+    };
+    let status_bar = AnyClass::get(c"NSStatusBarWindow");
+    objc2_app_kit::NSApplication::sharedApplication(main_thread)
+        .windows()
+        .iter()
+        .any(|window| {
+            window.isVisible() && status_bar.is_none_or(|class| !window.isKindOfClass(class))
+        })
 }

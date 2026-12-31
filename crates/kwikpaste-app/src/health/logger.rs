@@ -5,7 +5,7 @@
 //! - 大小与轮换：上限 40 000 字节，再写一行就会超过时轮换到 `KwikPaste.log.1`（覆盖上一份），打开时已经
 //!   超过也一样；
 //! - 格式：`[2026-10-03][04:05:06][target][LEVEL] message`，UTC；
-//! - 级别：本 workspace 的 crate（应用、core、updater、os）记到 info，debug 构建到 debug；其余 crate
+//! - 级别：本 workspace 的 crate（应用、core、os）记到 info，debug 构建到 debug；其余 crate
 //!   只记 warn 以上，免得 GPUI 等库的日志把 40 KB 挤满。
 //! - 普通日志有界排队，由单个后台线程写入；warn/error 与崩溃信息同步落盘。
 

@@ -1,0 +1,40 @@
+# KwikPaste Lite 2.1.5 开发接力
+
+先读 `AGENTS.md`、`docs/AI_PROJECT_CONTEXT.md`、本文，再核 Git 三层差异、origin、gh headSha/jobs、Tag/Release。勿重做已完成任务、重复触发或重复发布。时间默认 2026-12-31 上海（CI 为 UTC）。
+
+**目标**：彻底离线、程序员文本优先、断网无 GPU Windows 核心场景、保留 macOS；代码、测试、性能证据、双语说明、分阶段提交和推送、CI 修复及同 SHA 正式发布。保留监听、编号/代码/文本/规则、FTS、去重、分组/备注/收藏/置顶、快捷键与普通/纯文本粘贴、托盘/自启、本地配置/库/备份、可选图片富文本图标、双平台安装与便携。不得改已发布 migration、安装/卸载交接、签名安全、数据路径和既有有效配置；不清旧历史、不合上游、不接触真实库/剪贴板或网络安全设置。只推 Fork `zhihengdu/KwikPaste` 的 `main`，不强推不移 Tag，不以单平台代替总门禁。仅隔离自测和合成数据，缺实测要明示。
+
+**起点** `a9ec1596f4ba490bd75341006afcd4a38e24c201`，业务 `40e059d4ddab57d41c6ddf37bb60f08e6c116891`。main 与 origin/main 相同，未推送、暂存、未暂存和未跟踪均 0。首次读取六份必读文档，原无进度文件。Git status/remote/branch/log/diff/ls-files、fetch --tags、gh auth/workflow/run/release 均已核。旧 Native CI `52721586695` 40e059d failure（Windows Check+双 Build 成功，Mac cancelled，冒烟跳过），`52716748484` 323fa0afac053d60de9f9296015bf0d12decdd4f queued；均非本轮。仅 lite-v2.1.3 正式，2.1.5 无 Tag/草稿。
+
+|ID|优先级|状态|交付/待做|
+|---|---|---|---|
+|CTX-001|P0|DONE|恢复上下文并建立接力|
+|OFFLINE-001|P0|TESTED|删除生产联网服务、调用、设置/UI，保留安装迁移|
+|OFFLINE-002|P0|TESTED|审计四目标和残留，生产依赖守卫|
+|DEV-001|P1|TODO|新装纯文本、旧值兼容、读取源头验证|
+|DEV-002|P1|TODO|规则矩阵、补缺、敏感保护和提示|
+|RULE-001|P1|TODO|匹配预算、超限决策与测试一致性|
+|WIN-002|P1|TODO|实际渲染器与恢复诊断|
+|WIN-001|P1|TODO|软件渲染成本、恢复、焦点与探针|
+|MAC-001|P1|TODO|Info/Debug 下 60/300 秒回收与取消|
+|CLIP-001|P2|TODO|先测纯文本副本再优化|
+|DB-001|P2|TODO|release 1k/10k/50k 搜索与写入|
+|PERF-001|P1|TODO|循环窗口、空库、混合库资源|
+|PERF-002|P1|TODO|空闲任务/CPU/唤醒|
+|PERF-003|P2|TODO|隐藏取消及读取范围复核|
+|DATA-001|P0|TODO|合成旧配置/历史/备份恢复回归|
+|CI-001|P0|TODO|平台独立冒烟与安装、保留总门禁|
+|OFFLINE-003|P1|TODO|Windows 离线探针及断网实测边界|
+|DOC-001|P1|TODO|上下文、README、双语版本/性能与验收文档|
+|CI-002|P1|TODO|同 SHA CI、Release、Mac 签名及安装验证|
+|RELEASE-001|P1|TODO|核 8 包及 SHA256 后才公开，区分发布/文档 SHA|
+
+## 事件日志（最后条目为当前阶段和最近更新；未另记的状态沿用上条）
+
+- 09:58 CTX-001 完成；开始 OFFLINE-001/002。最近提交为起点，无本轮运行。仅新增本文，索引空。下一步搜索 crates、核对 updater 与安装边界，跑 cargo tree、check/test。尚无失败方案；Mac runner 容量、真实离线及 WARP 均待验。
+- 10:04 初次 cargo tree 未找到 cargo，改用 `source ~/.cargo/env`（Rust 1.96.0）。已保存四目标 production-identity normal 树到临时目录。定位 Updater::new 的 client、start 公告、feedback 直连和独立用户界面。GPUI 默认 NullHttpClient，不注入客户端。
+- 10:05 OFFLINE-001 IMPLEMENTED：改 Cargo.toml/lock、app main/platform/preferences/clipboard/selftest/locales、Core settings/i18n/runtime、updater 和 native-ci/release；删除联网及宿主，安装交接/签名/清单只保留本地契约测试与 setup。cargo check --offline --workspace --all-targets 首次失败：verify 测试还引用 e2e-overrides，去掉无效覆盖检查，保留生产公钥校验。
+- 10:07 Clippy 报 updater test-only 的未用在线检测方法，删除判定入口和写入探测，恢复独立签名文件名回归。
+- 10:08 cargo test --locked --workspace 通过。第二次 clippy 有 header 徽标移除后的未用 import/token；一并清 Windows 安装进度窗的无效分支。
+- 10:11 check-forbidden-deps 初次源码扫描误报 KWIKPASTE_UPDATE_GOLDEN（测试夹具），改精确匹配联网端点变量。重跑四目标 normal/build/dev 及调用守卫、migration-parity、release-guards、release-config、UI boundaries、fmt --check、cargo check --locked、clippy --locked --workspace --all-targets -- -D warnings 均通过。旧在线 e2e workflow 和脚本随网络驱动退役，保留签名、交接和安装回归，待加本地安装/便携 CI。OFFLINE-001/002 准备提交；改动限 Cargo、crates、两份 native workflow 及旧 e2e、依赖守卫和本文。按阶段本地提交，合并推送以免同 ref 自动取消。
+- 10:11 首次提交 hook 缺 cargo PATH，未提交；加载 ~/.cargo/env 后重新执行正常 hooks。

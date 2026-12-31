@@ -21,6 +21,7 @@ pub struct Settings {
     pub shortcuts: Shortcuts,
     pub clipboard: Clipboard,
     pub onboarding: Onboarding,
+    /// 仅为旧版设置与备份往返保留，Lite 不读取更新状态。
     pub update: Update,
 }
 
@@ -46,8 +47,6 @@ pub struct General {
     pub tray_icon_style: TrayIconStyle,
     /// macOS Dock / Windows 任务栏图标。
     pub dock_icon: bool,
-    /// 离线模式：不连接公告和反馈服务。
-    pub offline_mode: bool,
 }
 
 /// 正在运行的程序装在 Program Files 里；macOS 上没有这个环境变量，恒为 `false`。
@@ -78,7 +77,6 @@ impl Default for General {
             tray_click_mac: TrayClickMac::Menu,
             tray_icon_style: TrayIconStyle::Default,
             dock_icon: false,
-            offline_mode: false,
         }
     }
 }

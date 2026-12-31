@@ -6,10 +6,6 @@ use gpui::SharedString;
 use super::schema::{Control, Options, Section, Setting, Tab, TabId};
 use crate::i18n::{t, t_args};
 
-/// 官网与源码仓库：关于页两行的说明直接显示网址。
-pub const WEBSITE_URL: &str = "https://paste.fastthree.com";
-pub const REPOSITORY_URL: &str = "https://github.com/zhihengdu/KwikPaste";
-
 /// 取文案；key 不存在时返回空串（i18n 找不到时原样返回 key）。
 pub fn optional(key: &str) -> SharedString {
     let text = t(key);
@@ -76,14 +72,11 @@ pub fn paste_permission_description() -> SharedString {
     })
 }
 
-/// 说明是可选的：标题已经说清楚的设置不写说明。官网、源码两行显示网址。
+/// 说明是可选的：标题已经说清楚的设置不写说明。
 pub fn setting_description(setting: &Setting) -> SharedString {
-    match setting.id {
-        #[cfg(target_os = "macos")]
-        "permissions.accessibility" => return paste_permission_description(),
-        "about.website" => return WEBSITE_URL.into(),
-        "about.github" => return REPOSITORY_URL.into(),
-        _ => {}
+    #[cfg(target_os = "macos")]
+    if setting.id == "permissions.accessibility" {
+        return paste_permission_description();
     }
     let key = platform_field(setting, "description")
         .unwrap_or_else(|| format!("preferences:schema.settings.{}.description", setting.id));

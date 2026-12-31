@@ -6,9 +6,12 @@ use std::sync::Arc;
 use kwikpaste_setup::cli::Options;
 use kwikpaste_setup::install::{self, Source};
 use kwikpaste_setup::{EXIT_FAILED, logger};
-use kwikpaste_updater::{SILENT_DONE_HOLD, SILENT_DOWNLOAD_SHARE};
 
 use crate::update_toast;
+
+// 兼容旧程序 /S /UPDATE 的本地安装进度交接。
+const SILENT_DOWNLOAD_SHARE: f32 = 0.7;
+const SILENT_DONE_HOLD: std::time::Duration = std::time::Duration::from_millis(800);
 
 enum Event {
     Progress(f32),

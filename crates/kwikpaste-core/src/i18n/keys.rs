@@ -46,7 +46,6 @@ pub enum CommandKey {
     StorageTargetHasData,
     StorageInsideInstallDir,
     StorageCustomUnavailable,
-    OfflineMode,
 }
 
 #[cfg(target_os = "windows")]

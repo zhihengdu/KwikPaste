@@ -27,7 +27,7 @@ impl CoreRuntime {
             .worker_threads(WORKER_THREADS)
             .max_blocking_threads(MAX_BLOCKING_THREADS)
             .thread_name("kp-core")
-            .enable_all()
+            .enable_time()
             .build()
             .context("failed to start the core runtime")?;
         Ok(Self { runtime })

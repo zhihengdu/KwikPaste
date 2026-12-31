@@ -255,7 +255,6 @@ fn customized_settings_round_trip_exactly() {
         .unwrap()
         .remove("fileMaxCount");
     expected["general"]["renderer"] = Value::from("auto");
-    expected["general"]["offlineMode"] = Value::from(false);
     expected["general"]["trayIconStyle"] = Value::from("default");
     expected.as_object_mut().unwrap().remove("sync");
     expected["shortcuts"]["switchPrevious"] = Value::String(String::new());

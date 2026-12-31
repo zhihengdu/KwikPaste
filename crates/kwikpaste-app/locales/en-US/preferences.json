@@ -176,43 +176,6 @@
     "valid": "Valid",
     "winner": "Decision rule"
   },
-  "feedback": {
-    "attachments": "Included",
-    "close": "Close",
-    "description": "Description",
-    "descriptionPlaceholder": "What went wrong? For example: the panel doesn't open when I press the shortcut",
-    "email": "Email",
-    "emailPlaceholder": "Optional, so we can reply to you",
-    "errors": {
-      "badResponse": "The feedback service returned an unexpected response.",
-      "collect": "Couldn't collect diagnostics.",
-      "descriptionLength": "Describe the problem in up to 5,000 characters.",
-      "email": "That email address doesn't look right.",
-      "noEndpoint": "This development build has no feedback service configured.",
-      "offline": "Can't reach the feedback service. Check your network connection.",
-      "offlineMode": "Offline mode is on, so the report can't be sent.",
-      "rateLimited": "Too many reports today. Try again tomorrow.",
-      "rejected": "The feedback service didn't accept this report.",
-      "save": "Couldn't write the selected file. Check folder permissions and free disk space.",
-      "timeout": "The feedback service timed out. Try again later.",
-      "tooLarge": "The included content is malformed or too large.",
-      "unavailable": "The feedback service is temporarily unavailable. Try again later."
-    },
-    "failedContent": "{{reason}} You can save the report as a file and send it to the developer another way.",
-    "failedTitle": "Couldn't Send Feedback",
-    "loading": "Collecting diagnostics…",
-    "noClipboard": "Clipboard contents are never uploaded.",
-    "notReady": "Diagnostics aren't ready yet",
-    "saveAsFile": "Save as File",
-    "saved": "Feedback saved as a file",
-    "send": "Send",
-    "sendFailed": "Feedback wasn't sent",
-    "sending": "Sending feedback…",
-    "sent": "Feedback sent",
-    "sentContent": "Feedback ID: {{code}}. Mention this ID when you contact the developer.",
-    "sentTitle": "Received. Thanks for the Feedback",
-    "title": "Report a Problem"
-  },
   "livePreview": {
     "collapse": "Shrink preview",
     "details": "Design review · 3:00 PM, room 302, meeting ID 827 615 309",
@@ -602,16 +565,6 @@
       }
     },
     "settings": {
-      "about": {
-        "github": {
-          "controlLabel": "Open",
-          "title": "Source Code"
-        },
-        "website": {
-          "controlLabel": "Open",
-          "title": "Website"
-        }
-      },
       "actions": {
         "deleteConfirm": {
           "description": "Adjust protection for favorites and pinned items separately below.",
@@ -828,10 +781,6 @@
           "description": "Reduce motion, disable blur and release list and icon caches on hide.",
           "title": "Low resource mode"
         },
-        "offlineMode": {
-          "description": "Disable online announcements and feedback.",
-          "title": "Offline Mode"
-        },
         "renderer": {
           "description": "Restart to apply. Auto prefers hardware and falls back to WARP.",
           "options": {
@@ -917,11 +866,6 @@
         "title": "Text Matching Rules"
       },
       "diagnostics": {
-        "reportProblem": {
-          "controlLabel": "Report",
-          "description": "Send a description of the problem to the developer, along with logs and diagnostics.",
-          "title": "Report a Problem"
-        },
         "resetPreferences": {
           "confirmContent": "This restores every preference to its default value, but keeps clipboard history records.",
           "confirmTitle": "Reset all preferences?",

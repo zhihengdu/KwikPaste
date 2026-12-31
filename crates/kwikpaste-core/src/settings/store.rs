@@ -560,7 +560,9 @@ mod tests {
     fn obsolete_services_are_ignored_on_upgrade() -> anyhow::Result<()> {
         let fixture = crate::testing::Fixture::new();
         let old = serde_json::json!({
-            "general": {"trayIcon": false},
+            "general": {"trayIcon": false, "offlineMode": false},
+            "update": {"autoCheck":true,"lastCheckedAt":"2025-10-01"},
+            "announcement": {"enabled":true}, "ocr":{"enabled":true},
             "shortcuts": {"openClipboard": "Control+F10", "screenshot": "Alt+A", "panel": {"translateSelected": "secondary-l", "copySelected": "secondary-y"}},
             "sync": {"lan":{"enabled":true},"remote":{"enabled":true}},
             "extensions": {"translate":{},"wetype":{}},
@@ -570,7 +572,13 @@ mod tests {
         std::fs::create_dir_all(&config)?;
         std::fs::write(config.join("settings.json"), serde_json::to_vec(&old)?)?;
         let core = fixture.start();
-        assert!(serde_json::to_value(core.settings())?.get("sync").is_none());
+        let serialized = serde_json::to_value(core.settings())?;
+        assert!(serialized["general"].get("offlineMode").is_none());
+        assert!(serialized["update"].get("autoCheck").is_none());
+        assert_eq!(serialized["update"]["lastCheckedAt"], "2025-10-01");
+        assert!(serialized.get("announcement").is_none());
+        assert!(serialized.get("ocr").is_none());
+        assert!(serialized.get("sync").is_none());
         assert!(serde_json::to_value(core.settings())?
             .get("extensions")
             .is_none());
