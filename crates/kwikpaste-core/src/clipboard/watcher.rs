@@ -20,7 +20,7 @@ use tokio::sync::OwnedRwLockReadGuard;
 use super::apps_registry::capture_source;
 use super::backend::{ClipboardBackend, SystemClipboard};
 use super::formats::PrivateFormat;
-use super::ingest::build_item_with_settings;
+use super::ingest::build_captured_item;
 use super::read::ClipboardReader;
 use crate::app_ids::contains_app;
 use crate::db::models::{ClipboardApp, ClipboardItem, ClipboardKind};
@@ -127,8 +127,8 @@ impl WatcherPause {
 
 /// 一次复制可能触发好几次剪贴板通知：.NET 的 `Clipboard.SetText` 先 `OleSetClipboard` 再
 /// `OleFlushClipboard`，两次 `WM_CLIPBOARDUPDATE` 相隔十几毫秒；macOS 上两次写入也可能落在两次轮询里。
-/// 内容与上一次采集相同、间隔不到窗口的通知算同一次复制，不再入库：否则去重入库会再发一个同步序号、
-/// 再放一次提示音、再推一次给同步设备。中间复制过别的内容、或者隔了窗口再复制，都是真的再次复制。
+/// 内容与上一次采集相同、间隔不到窗口的通知算同一次复制，不再入库：否则去重入库会再放一次提示音。
+/// 中间复制过别的内容、或者隔了窗口再复制，都是真的再次复制。
 pub(crate) struct RepeatFilter {
     window: Duration,
     last: Option<(String, Instant)>,
@@ -235,9 +235,9 @@ pub(crate) fn capture_change<B: ClipboardBackend>(
     );
 
     let publication = core.rt.block_on(core.cleanup.image_publication());
-    let mut item = match build_item_with_settings(
+    let mut item = match build_captured_item(
         &core.images,
-        &payload,
+        std::borrow::Cow::Owned(payload),
         &settings.clipboard.capture,
         &settings.clipboard.sensitive,
         settings.clipboard.content.copy_plain,

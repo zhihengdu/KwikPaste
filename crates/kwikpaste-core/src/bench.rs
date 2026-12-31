@@ -65,6 +65,28 @@ fn lite_benchmark() {
             let page = block_on(core.list_items(q.clone())).unwrap();
             assert_eq!(page.total, n / 100);
         });
+        for (label, query) in [
+            (
+                "short",
+                ClipboardItemQuery {
+                    keyword: Some("ee".into()),
+                    ..Default::default()
+                },
+            ),
+            (
+                "deep",
+                ClipboardItemQuery {
+                    offset: n - 30,
+                    limit: 30,
+                    ..Default::default()
+                },
+            ),
+        ] {
+            sample(&format!("{label} {n}"), 100, |_| {
+                let page = block_on(core.list_items(query.clone())).unwrap();
+                assert_eq!(page.total, if label == "short" { n / 100 } else { n });
+            });
+        }
         sample(&format!("store {n}"), 100, |i| {
             let item = core
                 .build_item(&ClipboardPayload::Text(TextPayload {
@@ -166,6 +188,44 @@ fn profile_large_text() {
                 .block_on(sqlx::query("DELETE FROM clipboard_items").execute(&pool))
                 .unwrap();
         }
+    }
+    block_on(core.shutdown()).unwrap();
+}
+
+/// 测量收录时同时存活的三个 String 缓冲区，不把容量之和当作进程峰值。
+#[test]
+#[ignore = "synthetic owned string capacity probe"]
+fn profile_text_buffers() {
+    let fixture = Fixture::new();
+    let core = fixture.start();
+    for len in [1024, 256 * 1024, 1024 * 1024, 4 * 1024 * 1024] {
+        let text = "x".repeat(len);
+        let (ptr, capacity) = (text.as_ptr(), text.capacity());
+        let payload = ClipboardPayload::Text(TextPayload {
+            text,
+            html: None,
+            rtf: None,
+        });
+        let settings = core.settings().clipboard;
+        let item = crate::clipboard::build_captured_item(
+            &core.0.images,
+            std::borrow::Cow::Owned(payload),
+            &settings.capture,
+            &settings.sensitive,
+            false,
+            settings.compiled_rules(),
+        )
+        .unwrap()
+        .unwrap();
+        let search = item.search_text.as_ref().unwrap();
+        assert_eq!(item.content, *search);
+        let moved = item.content.as_ptr() == ptr || search.as_ptr() == ptr;
+        assert!(moved);
+        println!(
+            "text bytes={len} input={capacity} content={} search={} reused={moved}",
+            item.content.capacity(),
+            search.capacity()
+        );
     }
     block_on(core.shutdown()).unwrap();
 }

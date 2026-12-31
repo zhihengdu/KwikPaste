@@ -9,6 +9,8 @@
 //! 图片：落盘原图 + 缩略图，`content` 存文件名 `<sha256>.png`，`content_hash` 仍走
 //! [`content_hash(Image, file_name)`]，而 `file_name` 源自 PNG 字节哈希 → 去重对字节敏感。
 
+use std::borrow::Cow;
+
 use chrono::Utc;
 
 use super::detect::detect_text_sub_kind;
@@ -94,21 +96,22 @@ fn text_representation<'a>(
 }
 
 /// 根据纯文本表示生成文本草稿，并执行 URL / 邮箱 / 色值 / 路径子类型识别。
-fn draft_plain_text(plain: &str) -> Draft {
-    draft_text(plain, plain, detect_text_sub_kind(plain))
+fn draft_plain_text(plain: String) -> Draft {
+    let sub_kind = detect_text_sub_kind(&plain);
+    draft_text(plain.clone(), plain, sub_kind)
 }
 
-fn draft_text(plain: &str, content: &str, sub_kind: Option<ClipboardSubKind>) -> Draft {
+fn draft_text(plain: String, content: String, sub_kind: Option<ClipboardSubKind>) -> Draft {
     Draft {
         kind: ClipboardKind::Text,
         sub_kind,
-        content: content.to_owned(),
-        search_text: Some(plain.to_owned()),
-        summary: make_summary(plain),
+        size: Some(count_text_bytes(&content)),
+        content,
+        summary: make_summary(&plain),
+        search_text: Some(plain),
         file_types: None,
         width: None,
         height: None,
-        size: Some(count_text_bytes(content)),
     }
 }
 
@@ -169,8 +172,27 @@ pub fn build_item_with_settings(
     plain_only: bool,
     rules: &super::rules::CompiledRules,
 ) -> Result<Option<ClipboardItem>> {
+    build_captured_item(
+        store,
+        Cow::Borrowed(payload),
+        capture,
+        sensitive,
+        plain_only,
+        rules,
+    )
+}
+
+/// 实际收录可转交输入缓冲；借用调用方只复制所选表示，不复制图片和未选的富文本。
+pub(crate) fn build_captured_item(
+    store: &ImageStore,
+    payload: Cow<'_, ClipboardPayload>,
+    capture: &Capture,
+    sensitive: &Sensitive,
+    plain_only: bool,
+    rules: &super::rules::CompiledRules,
+) -> Result<Option<ClipboardItem>> {
     let mut is_sensitive = false;
-    let draft = match payload {
+    let draft = match payload.as_ref() {
         ClipboardPayload::Text(text) => {
             let Some((kind, content)) = text_representation(text, capture, plain_only) else {
                 return Ok(None);
@@ -181,9 +203,20 @@ pub fn build_item_with_settings(
             }
             is_sensitive = decision == super::rules::CaptureResult::Sensitive;
             Some(match kind {
-                CaptureKind::Html => draft_text(&text.text, content, Some(ClipboardSubKind::Html)),
-                CaptureKind::Rtf => draft_text(&text.text, content, Some(ClipboardSubKind::Rtf)),
-                _ => draft_plain_text(content),
+                CaptureKind::Html => draft_text(
+                    text.text.clone(),
+                    content.to_owned(),
+                    Some(ClipboardSubKind::Html),
+                ),
+                CaptureKind::Rtf => draft_text(
+                    text.text.clone(),
+                    content.to_owned(),
+                    Some(ClipboardSubKind::Rtf),
+                ),
+                _ => draft_plain_text(match payload {
+                    Cow::Owned(ClipboardPayload::Text(owned)) => owned.text,
+                    _ => content.to_owned(),
+                }),
             })
         }
         ClipboardPayload::Image(image) => {
@@ -250,7 +283,7 @@ pub fn build_item_with_settings(
 
 /// 用采集的纯文本草稿重建内容字段；编辑保留用户输入及所有记录元数据。
 pub(crate) fn rewrite_text_content(item: &mut ClipboardItem, content: &str) {
-    let draft = draft_plain_text(content);
+    let draft = draft_plain_text(content.to_owned());
     item.content_hash = draft_hash(&draft);
     item.content = draft.content;
     item.sub_kind = draft.sub_kind;

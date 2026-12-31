@@ -10,7 +10,7 @@ use serde::Serialize;
 use sqlx::SqlitePool;
 
 use crate::clipboard::{
-    self, build_item_with_settings, capture_source, resolve_fragment, split_words,
+    self, build_captured_item, capture_source, resolve_fragment, split_words,
     validate_image_file_name, ClipboardFragment, ClipboardPayload, ClipboardReader, WordSplit,
 };
 use crate::db::items::{
@@ -724,13 +724,13 @@ impl Core {
                             &settings.clipboard.capture,
                             None,
                         );
-                        let item = build_item_with_settings(
+                        let item = build_captured_item(
                             &core.0.images,
-                            &clipboard::merge_lines_for_app(
+                            std::borrow::Cow::Owned(clipboard::merge_lines_for_app(
                                 payload,
                                 &settings.clipboard.capture.merge_lines_app_ids,
                                 source.as_ref().map(|src| src.id.as_str()),
-                            ),
+                            )),
                             &settings.clipboard.capture,
                             &settings.clipboard.sensitive,
                             settings.clipboard.content.copy_plain,

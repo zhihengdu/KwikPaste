@@ -14,11 +14,11 @@
 |DEV-001|P1|COMMITTED|新装纯文本、旧值兼容、读取源头验证|
 |DEV-002|P1|COMMITTED|规则矩阵、补缺、敏感保护和提示|
 |RULE-001|P1|COMMITTED|匹配预算、超限决策与测试一致性|
-|WIN-002|P1|IMPLEMENTED|实际渲染器与恢复诊断|
-|WIN-001|P1|IMPLEMENTED|软件渲染成本、恢复、焦点与探针|
-|MAC-001|P1|IMPLEMENTED|Info/Debug 下 60/300 秒回收与取消|
-|CLIP-001|P2|IN_PROGRESS|先测纯文本副本再优化|
-|DB-001|P2|IN_PROGRESS|release 1k/10k/50k 搜索与写入|
+|WIN-002|P1|COMMITTED|实际渲染器与恢复诊断|
+|WIN-001|P1|COMMITTED|软件渲染成本、恢复、焦点与探针|
+|MAC-001|P1|COMMITTED|Info/Debug 下 60/300 秒回收与取消|
+|CLIP-001|P2|TESTED|先测纯文本副本再优化|
+|DB-001|P2|TESTED|release 1k/10k/50k 搜索与写入|
 |PERF-001|P1|IN_PROGRESS|循环窗口、空库、混合库资源|
 |PERF-002|P1|IN_PROGRESS|空闲任务/CPU/唤醒|
 |PERF-003|P2|IN_PROGRESS|隐藏取消及读取范围复核|
@@ -47,3 +47,5 @@
 - 10:33 cargo test --locked --workspace 再跑通过 App 203/Core 471（6 ignored，含新探针）及旧数据/备份契约。补了大文本前等后、UTF-8、长 JSON/日志/单行代码、10 MiB、禁用及无效、优先级、拒收与搜索回归；路径子类型改纯语法，不对任意路径做 exists；富文本内嵌先限临时目录。准备第二提交（app 规则 UI、本地化及自测，core clipboard/settings、夹具与回归）；bench.rs 留下一阶段。
 - 10:36 3f5c67e 已提交未推送，索引空，bench.rs 未暂存。开始 WIN-001/002、MAC-001、PERF-001/002/003。GPUI 已导出 software_renderer 和 device_loss_status，有界 8 次；沿用原接口，避免 vendor 变更。
 - 10:40 app platform/{mod,watchdog,trim}、selftest：初始化/恢复真实后端分状态日志、WARP 切换后沿用低资源材质、主视图降低阴影；Mac 60/300 先回收并独立记录自测字节，增加 Info 探针。现有 GPUI 19 补丁 vendor --check 通过，无 vendor 变更。macOS clippy 通过；Windows cfg 待 CI。准备平台提交。
+- 10:41 b46e3d0 已提交，3 个本地提交未推送，索引空、bench.rs 未暂存。继续 CLIP-001/DB-001，保留借用接口与数据库双列，转移 watcher/手动读取持有的文本。
+- 10:46 接力核对 main +3，索引空；CLIP-001/DB-001 修改 core bench/clipboard/{ingest,watcher,mod}/ops/items 和本文。cargo test --locked --workspace 通过，cargo test --locked --release -p kwikpaste-core --lib -- --ignored --nocapture --test-threads=1 bench::lite_benchmark bench::profile_text_buffers 两项通过，1 KiB 至 4 MiB 输入转移后 reused=true，50k 记录 FTS/短词 P95 分别 1.522/9.235 ms。准备提交。旧本地二进制 15611040 字节，SHA256 70b3130c8e30c839d076302d0dc235acb0fcc5a35a289ef4d227a3bf924560e6，非已核 SHA 的正式包。

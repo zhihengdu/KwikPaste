@@ -47,7 +47,7 @@ pub use icon::icon_png;
 pub use icon::set_helper_exe;
 #[cfg(test)]
 pub use ingest::build_item;
-pub(crate) use ingest::rewrite_text_content;
+pub(crate) use ingest::{build_captured_item, rewrite_text_content};
 pub use ingest::{build_item_with_settings, SUMMARY_MAX_CHARS};
 pub(crate) use merge_lines::merge_lines_for_app;
 pub use payload::{ClipboardPayload, ImagePayload, TextPayload};
