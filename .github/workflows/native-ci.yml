@@ -8,10 +8,10 @@ name: Native CI
 #               os 的应用包扫描、NSSound 解码提示音和更新器的换包代码只在 macOS 上编译，本机没有 Mac。
 #   build  4 个发布目标的 release 构建，配置与以后发布一致（Windows 静态 CRT，macOS 最低 10.15）。
 #   smoke  在 4 个目标上真正启动应用：`--selftest-smoke` 打开窗口、几秒后正常退出，看退出码。
-#          Windows 另测强制 WARP 与模拟无硬件的自动回退；macOS Intel 在 Apple Silicon 上经 Rosetta 运行。
+#          Windows 另测强制 WARP 与模拟无硬件的自动回退；macOS 两架构各用原生 runner。
 #          Windows x64 另跑 tools/platform-probes/panel-invariants.ps1：面板窗口样式、MA_NOACTIVATE、
 #          显示位置、最小尺寸、不抢前台。它不注入键鼠，只要有桌面会话。
-#   installer-size  用 build 的 Windows exe 按发布流水线的方式打安装包（不签名、不上传），按 MiB 报体积：
+#   installer-size  用 build 的 Windows exe 按发布流水线的方式打安装包（不签更新签名，仅上传测试产物），按 MiB 报体积：
 #          超过 6.5 MiB 警告，超过 7 MiB 失败（scripts/ci/lib/size.mjs）。单独成 job，超预算不影响 smoke。
 #
 # 1.x 的 Tauri 版（src/、src-tauri/）不在这里检查，见 pr-check.yml 和 release.yml。
@@ -140,7 +140,7 @@ jobs:
         shell: bash
         run: cargo fmt --check
 
-      # TLS 走系统实现：rustls 加 ring 会让安装包大约 1 MB，一个依赖的默认特性就能把它带进来。
+      # 生产程序不引入 HTTP/TLS 客户端；按四个正式目标区分运行、构建和测试依赖。
       - name: No rustls, ring or Lite-excluded services on release targets
         shell: bash
         run: node scripts/ci/check-forbidden-deps.mjs
@@ -178,11 +178,11 @@ jobs:
       - name: Lite synthetic benchmark (Windows x64)
         if: github.event_name == 'workflow_dispatch'
         shell: bash
-        run: cargo test --locked -p kwikpaste-core lite_benchmark -- --ignored --nocapture
+        run: cargo test --locked --release -p kwikpaste-core --lib -- --ignored --nocapture --test-threads=1 bench::lite_benchmark bench::profile_text_buffers
 
   core-macos:
     name: Core, OS and local upgrade tests (macOS)
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -203,18 +203,12 @@ jobs:
       - name: Local upgrade contracts clippy
         run: cargo clippy --locked -p kwikpaste-updater --no-deps --all-targets -- -D warnings
 
-  build:
+  build-windows:
     name: Build ${{ matrix.label }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - label: macOS Apple Silicon
-            os: macos-15
-            target: aarch64-apple-darwin
-          - label: macOS Intel
-            os: macos-15-intel
-            target: x86_64-apple-darwin
           - label: Windows x64
             os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -222,7 +216,7 @@ jobs:
             os: windows-latest
             target: aarch64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
-    steps:
+    steps: &native_build_steps
       - name: Checkout
         uses: actions/checkout@v7
 
@@ -293,9 +287,24 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  build-macos:
+    name: Build ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS Apple Silicon
+            os: macos-26
+            target: aarch64-apple-darwin
+          - label: macOS Intel
+            os: macos-26-intel
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps: *native_build_steps
+
   installer-size:
     name: Installer size ${{ matrix.label }}
-    needs: build
+    needs: build-windows
     strategy:
       fail-fast: false
       matrix:
@@ -335,7 +344,7 @@ jobs:
         shell: bash
         run: pnpm install --frozen-lockfile
 
-      # 正式身份，和发布一样；不签更新签名（--no-sign），产物只量体积。
+      # 正式身份，和发布一样；不签更新签名（--no-sign），产物仅用于大小、覆盖安装和便携验证，不是正式包。
       - name: Package
         shell: bash
         run: node scripts/release/package-native.mjs --target ${{ matrix.target }} --out dist --no-sign
@@ -344,19 +353,49 @@ jobs:
         shell: bash
         run: node scripts/ci/check-installer-size.mjs dist/KwikPaste_*-setup.exe --exe "target/${{ matrix.target }}/release/KwikPaste.exe"
 
-  smoke:
+      - name: Upload Windows test packages (not a release)
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-only-${{ matrix.target }}-${{ github.sha }}
+          path: dist/KwikPaste_*
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Local install, in-place upgrade and uninstall on Windows x64
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          $setup = Get-Item 'dist/KwikPaste_*_x64-setup.exe'
+          if ($setup.Name -notmatch '^KwikPaste_(.+)_x64-setup\.exe$') { throw 'Unexpected setup name' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release/test-setup-install.ps1 `
+            -Setup $setup.FullName -Product KwikPaste -Binary KwikPaste -Publisher fastthree `
+            -Extension kwikpastebak -Version $Matches[1] -Launch -AllowProductionIdentity
+
+      - name: Portable WARP smoke on Windows x64
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'portable'
+          Expand-Archive -Path 'dist/KwikPaste_*_x64_portable.zip' -DestinationPath $dir
+          $env:KWIKPASTE_SELFTEST = '1'
+          $app = Start-Process (Join-Path $dir 'KwikPaste\KwikPaste.exe') -ArgumentList @('--selftest-smoke','--renderer=software','--selftest-expect-warp') -PassThru
+          if (-not $app.WaitForExit(60000)) { $app.Kill(); throw 'Portable smoke timeout' }
+          if ($app.ExitCode -ne 0) { throw "Portable exited with $($app.ExitCode)" }
+
+      - name: Portable offline capture and restart on WARP
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          $zip = Get-Item 'dist/KwikPaste_*_x64_portable.zip'
+          powershell -STA -NoProfile -ExecutionPolicy Bypass -File tools/platform-probes/offline.ps1 -PortableZip $zip.FullName -IdleSeconds 3 -Cycles 2
+
+  smoke-windows:
     name: Smoke ${{ matrix.label }}
-    needs: build
+    needs: build-windows
     strategy:
       fail-fast: false
       matrix:
         include:
-          - label: macOS Apple Silicon
-            os: macos-15
-            target: aarch64-apple-darwin
-          - label: macOS Intel
-            os: macos-15-intel
-            target: x86_64-apple-darwin
           - label: Windows x64
             os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -371,7 +410,6 @@ jobs:
           name: KwikPaste-${{ matrix.target }}
 
       - name: Smoke test on Windows
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $env:KWIKPASTE_SELFTEST = '1'
@@ -388,7 +426,6 @@ jobs:
           'KwikPaste started and exited cleanly.'
 
       - name: Verify explicit WARP and automatic fallback
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $env:KWIKPASTE_SELFTEST = '1'
@@ -401,6 +438,24 @@ jobs:
               Get-Content "warp-$mode.log" -Tail 80
               throw "WARP $mode exited with $($app.ExitCode)"
             }
+            $reason = if ($mode -eq 'auto') { 'simulated_no_hardware' } else { 'none' }
+            $expected = "requested_renderer=$mode actual_renderer=software software_renderer=true fallback_reason=$reason device_recovery_result=not_needed"
+            if (-not (Select-String -SimpleMatch $expected -Path "warp-$mode.log")) {
+              Get-Content "warp-$mode.log" -Tail 80
+              throw "Missing renderer evidence: $expected"
+            }
+            Write-Host $expected
+          }
+
+      - name: Hardware-only mode must not silently use WARP
+        shell: pwsh
+        run: |
+          $env:KWIKPASTE_SELFTEST = '1'
+          $app = Start-Process ./KwikPaste.exe -ArgumentList @('--selftest-smoke', '--renderer=hardware', '--selftest-no-hardware') -PassThru -RedirectStandardError hardware.log
+          if (-not $app.WaitForExit(60000)) { $app.Kill(); throw 'Hardware-only test timed out' }
+          if ($app.ExitCode -eq 0 -or -not (Select-String -SimpleMatch 'requested_renderer=hardware actual_renderer=unavailable' -Path hardware.log)) {
+            Get-Content hardware.log -Tail 80
+            throw 'Hardware-only mode did not report missing hardware'
           }
 
       - name: Checkout probe scripts
@@ -411,6 +466,11 @@ jobs:
           sparse-checkout: tools/platform-probes
 
       # 脚本按 Windows PowerShell 5.1 写（Add-Type 编译探针的 C#）。runner 的屏幕约 1024×768、96 DPI。
+      - name: Offline process observation and local restart on WARP (not a disconnected VM)
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        run: powershell -STA -NoProfile -ExecutionPolicy Bypass -File source/tools/platform-probes/offline.ps1 -Exe ./KwikPaste.exe -IdleSeconds 30 -Cycles 100
+
       - name: Panel invariants on Windows x64
         if: matrix.target == 'x86_64-pc-windows-msvc'
         shell: pwsh
@@ -438,8 +498,27 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  smoke-macos:
+    name: Smoke ${{ matrix.label }}
+    needs: build-macos
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS Apple Silicon
+            os: macos-26
+            target: aarch64-apple-darwin
+          - label: macOS Intel
+            os: macos-26-intel
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Download
+        uses: actions/download-artifact@v8
+        with:
+          name: KwikPaste-${{ matrix.target }}
+
       - name: Smoke test on macOS
-        if: runner.os == 'macOS'
         run: |
           chmod +x KwikPaste
           KWIKPASTE_SELFTEST=1 ./KwikPaste --selftest-smoke &
@@ -459,7 +538,6 @@ jobs:
           echo "KwikPaste started and exited cleanly."
 
       - name: Panel invariants on macOS
-        if: runner.os == 'macOS'
         run: |
           probe="$(mktemp)"
           output="$(KWIKPASTE_SELFTEST=1 KWIKPASTE_PROBE_LOG="$probe" ./KwikPaste --selftest-platform --selftest-panel-invariants 2>&1)"
@@ -473,7 +551,6 @@ jobs:
           grep -q '"activation_policy":"accessory"' "$probe"
 
       - name: Drag-out selftest on macOS
-        if: runner.os == 'macOS'
         run: |
           status=0
           output="$(KWIKPASTE_SELFTEST=1 RUST_LOG=info ./KwikPaste --selftest-platform --selftest-dragout --selftest-drag-payload='{"plain":"native-dragout"}' 2>&1)" || status=$?

@@ -56,6 +56,9 @@ pub const HANDOFF: &str = "--selftest-handoff=";
 pub const CRASH_GAVE_UP: &str = "--selftest-crash-gave-up";
 /// 把历史记录总数写进探针日志。
 pub const COUNT: &str = "--selftest-count";
+/// 隔离平台自测：第一进程采集，第二进程只查持久化结果并回写内存剪贴板。
+pub const OFFLINE_CAPTURE: &str = "--selftest-offline-capture";
+pub const OFFLINE_REOPEN: &str = "--selftest-offline-reopen";
 /// 平台探针的面板放正式的列表（UI 的 `build_panel`），不放平台自测视图；验证列表的粘贴意图用。
 pub const UI_PANEL: &str = "--selftest-ui-panel";
 /// 崩溃重启自测：自测进程崩溃时默认只记录不重启，带这个开关才按正式策略重启
@@ -138,7 +141,9 @@ pub fn kind() -> Option<&'static str> {
 
 /// 本进程是平台探针本身（`--selftest-platform`）或者给它转交命令的后启动实例。
 fn platform_probe() -> bool {
-    const COMMANDS: [&str; 19] = [
+    const COMMANDS: [&str; 21] = [
+        OFFLINE_CAPTURE,
+        OFFLINE_REOPEN,
         COUNT,
         VSYNC_DEAD,
         DISPLAY_SLEEP,

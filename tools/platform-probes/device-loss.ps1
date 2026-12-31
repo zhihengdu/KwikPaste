@@ -51,6 +51,7 @@ try {
     $health = if ($null -ne $ready) { Wait-ProbeEvent 'health' 3000 } else { $null }
     Check 'watchdog restarted the app in order' ($exited -and $app.Process.ExitCode -eq 70 -and $null -ne $health -and [int]$health.relaunch -eq 1) ("exit {0}, relaunch {1}, {2} ms after the loss" -f $(if ($exited) { $app.Process.ExitCode } else { 'running' }), $health.relaunch, $watch.ElapsedMilliseconds)
     $log = (Get-Content $app.Stderr -Encoding UTF8 -ErrorAction SilentlyContinue) -join "`n"
+    Check 'app reports recovery and final failure' ($log -match 'device_recovery_result=recovered' -and $log -match 'device_recovery_result=failed')
     Check 'logged the attempts and the reason' ($log -match 'device-loss recovery attempt 8 failed' -and $log -match 'could not be recovered')
 } catch {
     $failures.Add("ERROR: $($_.Exception.Message)")

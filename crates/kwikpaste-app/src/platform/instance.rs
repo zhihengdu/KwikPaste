@@ -154,6 +154,21 @@ async fn handle_selftest(
             selftest::IME_NATIVE => probe::set_ime_native_mode(),
             selftest::READ_NOW => read_now(cx).await,
             selftest::COUNT => count(cx).await,
+            selftest::OFFLINE_CAPTURE | selftest::OFFLINE_REOPEN => {
+                let Some(core) = cx.update(|cx| core_host::core(cx).cloned()) else {
+                    return true;
+                };
+                let capture = arg == selftest::OFFLINE_CAPTURE;
+                match super::seed::offline(&core, capture).await {
+                    Ok(()) => {
+                        probe::view_event("offline", if capture { "captured" } else { "reopened" })
+                    }
+                    Err(err) => {
+                        log::error!("offline selftest: {err:#}");
+                        probe::view_event("offline", "failed");
+                    }
+                }
+            }
             selftest::QUIT => {
                 probe::quitting();
                 cx.update(|cx| cx.quit());

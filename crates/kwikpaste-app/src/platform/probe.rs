@@ -340,9 +340,10 @@ pub fn follow_clipboard(cx: &mut gpui::App) {
     .detach();
 }
 
-/// 历史记录总数。
+/// 复用历史总数探针，比较两次隐藏采样之间的面板绘制增量，不加轮询。
 pub fn count(total: i64) {
-    write("count", &format!(r#","total":{total}"#));
+    let frames = super::rendered_frames();
+    write("count", &format!(r#","total":{total},"frames":{frames}"#));
 }
 
 /// 演练的交接已停输入、删托盘、释放单实例，2 秒后退出。

@@ -15,6 +15,67 @@ use image::{ExtendedColorType, ImageEncoder as _};
 use kwikpaste_core::Core;
 use kwikpaste_core::clipboard::{ClipboardPayload, ImagePayload, TextPayload};
 
+/// 离线显式自测只使用合成输入。先放目标再放干扰项，以免“总是粘贴最新一条”也能通过。
+/// 重启阶段不允许重新造数据；清空内存剪贴板后再从搜索结果取回全文。
+pub async fn offline(core: &Core, capture: bool) -> anyhow::Result<()> {
+    use crate::selftest;
+    use anyhow::ensure;
+    use kwikpaste_core::clipboard::{MemoryClipboard, MemoryState};
+    use kwikpaste_core::db::models::ClipboardItemQuery;
+    use std::sync::Arc;
+
+    ensure!(
+        selftest::enabled(selftest::PLATFORM) && !selftest::enabled(selftest::REAL_CLIPBOARD),
+        "requires a synthetic platform selftest"
+    );
+    ensure!(
+        std::env::var_os(selftest::DATA_ROOT).is_some() || core.paths().is_portable(),
+        "requires isolated data"
+    );
+    let settings = core.settings().clipboard.capture;
+    ensure!(
+        settings.text && !settings.keep_rich_text && !settings.image && !settings.show_source_icons,
+        "unexpected new-install capture defaults"
+    );
+    const CODE: &str = "fn offlineNeedle() {\r\n\t// 中文 USER-4250  \r\n}\r\n";
+    if capture {
+        ensure!(
+            core.list_items(ClipboardItemQuery::default()).await?.total == 0,
+            "expected a fresh database"
+        );
+        for text in [CODE, "SELECT 42 AS sample;"] {
+            core.set_clipboard_provider(Arc::new(MemoryClipboard::with_state(MemoryState {
+                text: Some(text.into()),
+                html: Some("<i>not plain</i>".into()),
+                ..Default::default()
+            })));
+            core.read_clipboard_now()
+                .await?
+                .context("synthetic text was not captured")?;
+        }
+    }
+    let clipboard = Arc::new(MemoryClipboard::new());
+    core.set_clipboard_provider(clipboard.clone());
+    let page = core
+        .list_items(ClipboardItemQuery {
+            keyword: Some("offlineNeedle".into()),
+            ..Default::default()
+        })
+        .await?;
+    ensure!(page.total == 1, "unexpected search count: {}", page.total);
+    let row = page.list.first().context("missing search result")?;
+    core.prepare_paste(&row.item.id, true).await?;
+    ensure!(
+        clipboard.snapshot()
+            == MemoryState {
+                text: Some(CODE.into()),
+                ..Default::default()
+            },
+        "plain paste did not preserve the synthetic source"
+    );
+    Ok(())
+}
+
 /// 灌好之后的统计。
 pub struct Seeded {
     pub records: usize,

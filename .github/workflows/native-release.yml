@@ -66,7 +66,7 @@ jobs:
           set -euo pipefail
 
           version="$(node --input-type=module -e "import { workspaceVersion } from './scripts/release/package-native.mjs'; console.log(workspaceVersion());")"
-          if ! grep -A1 '^name = "kwikpaste-app"$' Cargo.lock | grep -qx "version = \"${version}\""; then
+          if ! grep -qx "version = \"${version}\"" < <(grep -A1 '^name = "kwikpaste-app"$' Cargo.lock); then
             echo "::error::Cargo.lock does not have kwikpaste-app ${version}."
             exit 1
           fi
@@ -222,19 +222,13 @@ jobs:
             gh release create "${TAG_NAME}" "${flags[@]}" --verify-tag
           fi
 
-  build:
+  build-windows:
     name: Build ${{ matrix.label }}
     needs: prepare
     strategy:
       fail-fast: false
       matrix:
         include:
-          - label: macOS Apple Silicon
-            os: macos-15
-            target: aarch64-apple-darwin
-          - label: macOS Intel
-            os: macos-15-intel
-            target: x86_64-apple-darwin
           - label: Windows x64
             os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -247,7 +241,7 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
       TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
       GITHUB_ONLY: ${{ needs.prepare.outputs.github_only }}
-    steps:
+    steps: &native_build_steps
       - name: Checkout
         uses: actions/checkout@v7
 
@@ -317,7 +311,8 @@ jobs:
           minos="$(otool -l "${bin}" | awk '/LC_BUILD_VERSION/ { found = 1 } found && $1 == "minos" { print $2; exit }')"
           expected_arch=x86_64
           expected_minos=10.15
-          if [[ "${{ matrix.target }}" == aarch64-* ]]; then
+          target="${{ matrix.target }}"
+          if [[ "$target" == aarch64-* ]]; then
             expected_arch=arm64
             expected_minos=11.0
           fi
@@ -345,7 +340,6 @@ jobs:
             echo "TAURI_SIGNING_PRIVATE_KEY=$(cat "${key_dir}/dry-run.key")"
             echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$(cat "${key_dir}/password.txt")"
             echo "UPDATER_PUBKEY=${key_dir}/dry-run.key.pub"
-            echo "PUBKEY_ARGS=--pubkey ${key_dir}/dry-run.key.pub"
           } >> "${GITHUB_ENV}"
 
       - name: Use the release signing key
@@ -353,7 +347,6 @@ jobs:
         shell: bash
         run: |
           echo "UPDATER_PUBKEY=crates/kwikpaste-updater/pubkey.txt" >> "${GITHUB_ENV}"
-          echo "PUBKEY_ARGS=" >> "${GITHUB_ENV}"
 
       # macOS 用固定的自签名证书签名（scripts/release/macos-signing-cert.sh）：指定要求是“标识符 + 证书”，
       # 跨版本不变，更新后辅助功能授权仍有效（ad-hoc 签名的指定要求是 cdhash，每次更新都失效）。
@@ -394,7 +387,11 @@ jobs:
           security unlock-keychain -p "${keychain_password}" "${keychain}"
           security import "${cert_dir}/kwikpaste-macos.p12" -k "${keychain}" -P "$(cat "${cert_dir}/password.txt")" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${keychain_password}" "${keychain}" > /dev/null
-          security list-keychains -d user -s "${keychain}" $(security list-keychains -d user | tr -d '"')
+          keychains=("${keychain}")
+          while read -r existing; do
+            keychains+=("${existing//\"/}")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "${keychains[@]}"
           rm -rf "${cert_dir}"
           echo "APPLE_SIGNING_IDENTITY=KwikPaste Code Signing" >> "${GITHUB_ENV}"
 
@@ -404,7 +401,7 @@ jobs:
         shell: bash
         env:
           CI: ${{ runner.os == 'macOS' && 'false' || 'true' }}
-        run: node scripts/release/package-native.mjs --target ${{ matrix.target }} --out dist --features production-identity ${PUBKEY_ARGS}
+        run: node scripts/release/package-native.mjs --target ${{ matrix.target }} --out dist --features production-identity --pubkey "${UPDATER_PUBKEY}"
 
       - name: Package
         if: needs.prepare.outputs.dry_run != 'true' && needs.prepare.outputs.github_only != 'true'
@@ -488,9 +485,30 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: gh release upload "${TAG_NAME}" dist/KwikPaste_* --clobber
 
+  build-macos:
+    name: Build ${{ matrix.label }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS Apple Silicon
+            os: macos-26
+            target: aarch64-apple-darwin
+          - label: macOS Intel
+            os: macos-26-intel
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
+      GITHUB_ONLY: ${{ needs.prepare.outputs.github_only }}
+    steps: *native_build_steps
+
   install-test:
     name: Install test (Windows x64)
-    needs: [prepare, build]
+    needs: [prepare, build-windows]
     runs-on: windows-latest
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
@@ -498,7 +516,9 @@ jobs:
       - name: Checkout scripts
         uses: actions/checkout@v7
         with:
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            tools/platform-probes
 
       - name: Download packages
         uses: actions/download-artifact@v8
@@ -546,10 +566,16 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "KwikPaste exited with $($process.ExitCode)." }
           'The portable exe started and exited cleanly.'
 
+      - name: Offline capture and restart with the packaged WARP executable
+        shell: pwsh
+        run: |
+          powershell -STA -NoProfile -ExecutionPolicy Bypass -File tools/platform-probes/offline.ps1 `
+            -PortableZip "dist/KwikPaste_${env:VERSION}_x64_portable.zip" -IdleSeconds 3 -Cycles 2
+
   publish-lite:
     name: Verify packages and create Lite draft
     if: needs.prepare.outputs.github_only == 'true' && needs.prepare.outputs.dry_run != 'true'
-    needs: [prepare, build, install-test]
+    needs: [prepare, build-windows, build-macos, install-test]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -571,7 +597,7 @@ jobs:
   manifest:
     name: Update manifest
     if: needs.prepare.outputs.github_only != 'true'
-    needs: [prepare, build, install-test]
+    needs: [prepare, build-windows, build-macos, install-test]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
