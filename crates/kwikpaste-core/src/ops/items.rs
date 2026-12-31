@@ -151,11 +151,11 @@ pub(crate) fn should_write_plain_for_paste(
 }
 
 /// 决定一次全局纯文本粘贴要写入的文本；空文本和图片返回 `None`。
-/// 文本去掉末尾空白，与列表里的纯文本写回一致（Excel 复制的文本自带结尾换行）。
+/// 与列表写回共用单行表格的 CRLF 兼容规则，代码保留原文。
 pub fn plain_paste_decision(payload: &ClipboardPayload) -> Option<String> {
     match payload {
         ClipboardPayload::Text(text) if !text.text.trim_end().is_empty() => {
-            Some(text.text.trim_end().to_owned())
+            Some(crate::clipboard::plain_for_paste(&text.text).to_owned())
         }
         ClipboardPayload::Text(_) | ClipboardPayload::Image(_) => None,
     }
@@ -1108,6 +1108,22 @@ mod tests {
             rtf: None,
         });
         assert_eq!(plain_paste_decision(&excel), Some("a\tb".to_owned()));
+
+        for input in [
+            "  中文  ",
+            "USER-4250\r\n",
+            "\treturn;\r\n",
+            "a\tb\r\n1\t2\r\n",
+            "SELECT 1;\n",
+        ] {
+            let payload = ClipboardPayload::Text(TextPayload {
+                text: input.into(),
+                html: None,
+                rtf: None,
+            });
+            assert_eq!(plain_paste_decision(&payload).as_deref(), Some(input));
+        }
+        assert_eq!(crate::clipboard::plain_for_paste("a\tb\t\r\n"), "a\tb\t");
 
         for rich in [Some("<b>hello</b>".to_owned()), None] {
             let payload = ClipboardPayload::Text(TextPayload {

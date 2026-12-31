@@ -2,21 +2,13 @@
 
 ## 1. 当前项目摘要
 
-**KwikPaste Lite 源码 2.1.5，尚未发布。** 2026-12-31 写入前 `main` = `origin/main` = `40e059d`。唯一正式发布是 [lite-v2.1.3](https://github.com/zhihengdu/KwikPaste/releases/tag/lite-v2.1.3)；[README](../README.md) 和 [2.1.5 发布稿](RELEASE_2.1.5.zh-CN.md) 里的目标链接不能用作发布证明。先读 [AGENTS.md](../AGENTS.md)，再按 [§17 索引](#17-关键源码阅读索引) 选文件。本文是有日期的证据快照，不覆盖仓库规则。
+**KwikPaste Lite 源码 2.1.5，发布目标 `lite-v2.1.5`。** 当前开发接力、运行状态和提交见 [AI_TASK_PROGRESS.md](AI_TASK_PROGRESS.md) 和 §21。2026-12-31 11:31 恢复时仅 `lite-v2.1.3` 已公开，2.1.5 无 Tag、草稿或 CI。§2 的原始审计基线和 §6、§12、§15 中的旧测量保留作对照，不能当新版本结果。
 
-| 快速判断 | 结论与下一步入口 |
-| --- | --- |
-| 产品与首要目标 | 本地常驻剪贴板管理器；Apple Silicon、Windows x64（可能完全无硬件 GPU）。代码、用户编号、普通文本和必要图片优先。低内存、低后台 CPU、唤起快、粘贴不抢焦点。 |
-| 已有能力 | Rust + GPUI；自定义规则逐条启停。已裁同步和扩展；2.1.4 起去文件历史、默认低资源、增加 WARP；2.1.5 做了 ImageIO、解码限流、过期读取取消、合并预览和轻量收录开关。**不能把这些全部归给 2.1.3 安装包**。 |
-| 开发与改动 | 重点为 2.1.5 验证和发布收尾；上个 Tag 后 6 个提交均已推送。未推送、暂存、未暂存、未跟踪均为 0，无本地在制业务补丁。见 §6–10。 |
-| 主要阻塞 | [Native CI 52721586695](https://github.com/zhihengdu/KwikPaste/actions/runs/52721586695) 失败：macOS 未获 runner，Windows 检查及双架构编译通过，冒烟、大小检查跳过。旧 SHA 另有 1 次排队。无 2.1.5 Release 运行。见 §15。 |
-| 易误读的实测 | 正常 macOS release 的两次显式堆回收被 Debug 日志级别挡住，自测走另一套日志；隐藏 120/300 s 的 32.1 MiB 是阶段自测。Windows WARP 有代码及测试定义，尚缺本 Fork 运行通过及真机证据。见 §11–13。 |
-| 优先五项 | ① 解开 CI 对 macOS 容量的依赖并完成同 SHA 验证；② 修正 macOS 回收调用并复测；③ 验收无 GPU Windows 和设备恢复；④ 明确大文本规则的跳过边界；⑤ 核完正式包、校验和与下载入口。详见 §16。 |
-| 首读文件 | 启动 `crates/kwikpaste-app/src/main.rs`，收录 `crates/kwikpaste-core/src/clipboard/watcher.rs`，规则 `crates/kwikpaste-core/src/clipboard/rules.rs`，闲置 `crates/kwikpaste-app/src/platform/trim.rs`，CI `.github/workflows/native-ci.yml`。 |
-| 不重复试错 | 大 WebP 全切 ImageIO 峰值更高；盲降 SQLite 缓存未见稳定收益；Tauri CLI 全局 `--no-sign` 误伤应用签名。销毁重建窗口尚无净收益对照。见 §14。 |
-| 不能破坏 | 仅 macOS / Windows，原生 2.x 不引入 WebView；保留非激活面板、WARP、已发布 migration 校验和与安装契约。勿读真实剪贴板或用户库做自测；仅向 Fork 推送。见 §19。 |
+- 本轮从 `a9ec159` 继续，代码与依赖树以根 workspace 为准。仅向 `zhihengdu/KwikPaste` 的 `main` 推送；不移动 Tag。安装、配置、迁移、旧历史和本地签名契约不变，不接触用户库、剪贴板或机器网络策略。
+- `2de0e39` 移除剩余联网服务和 UI，updater 仅作本地升级契约测试；`3f5c67e` 新装/重置默认纯文本，旧值保留；超预算的未决排除/敏感规则保护性拒收；`b46e3d0` 独立执行 Mac 回收并记录实际 Windows 后端；`353195f` 复用文本缓冲、扩展真实查询基准。合成数据证据见 [性能记录](PERFORMANCE_2.1.5.md)。
+- 收尾重点：平台独立验证、Windows 无 GPU/断网探针、普通日志级别下 macOS 资源复测及完整发布门禁。不要重复已完成的基准或绕过失败的 CI。
 
-## 2. 审计时间与版本基准
+## 2. 初始审计时间与版本基准（09:16，非当前 HEAD）
 
 | 项目 | 审计值 | 复核依据 |
 | --- | --- | --- |
@@ -125,19 +117,19 @@ flowchart LR
 
 ## 7. 已提交但未推送的修改
 
-**0 个。** `origin/main..HEAD` 为空，反向也为空。§6 的 6 个未发布提交已在远端。§7–10 固定为写入本文和 AGENTS 索引**之前**的本工作树快照，下一次审计需重新采样。
+2026-12-31 11:31 续接前 `main` 超前 4、落后 0；已正常推送 `a9ec159..353195f`，远端 SHA 已复核。无其它分支需要合入。
 
 ## 8. 暂存区修改
 
-**0 个文件。** `git diff --cached --stat`、`--name-status` 和 `git diff --cached` 均空，HEAD 与索引一致。无业务修改可评估完成度、测试、风险或提交条件；也无同一路径横跨两层的差异。
+恢复点索引为空。只按任务路径分批暂存。
 
 ## 9. 工作区未暂存修改
 
-**0 个文件。** `git diff --stat`、`--name-status`、`git diff` 均空。相对索引修改 0、删除 0，无可识别的临时修复、实验、调试、测试或未完成文档。已入库的探针和 CSV 不计为本地修改。
+恢复时 8 个 M：`native-ci.yml`、`native-release.yml` 拆矩阵，`tools/platform-probes/device-loss.ps1` 补恢复日志断言，`C/clipboard/{mod,write}.rs` 和 `C/ops/{items,tests}.rs` 修复尾换行丢失并回归，另有接力文档。新工作流引用的 `offline.ps1` 尚待实现；actionlint 通过不代表实际脚本完备。
 
 ## 10. 未跟踪文件与开发进度
 
-`git ls-files --others --exclude-standard` **0 项**，目标文档此前不存在。忽略的构建目录不在该口径内；另有指向 `ca582cf` 的 detached 基线 worktree，未将其内容合入本快照。当前有证据的在途事项是 §15 的旧 CI 排队和 2.1.5 发版前验证，不能从干净工作树推断其他开发者的进度。
+恢复点无未跟踪文件，之后的阶段见 §21 和 [接力表](AI_TASK_PROGRESS.md)。
 
 ## 11. 当前问题清单
 
@@ -484,3 +476,5 @@ node scripts/gpui/vendor.mjs gpui-pre-windows --check
 | 更新时间（+08:00） | 业务基准 / 版本 | 最近修改 | 已解决 / 新增 | 下一步 |
 | --- | --- | --- | --- | --- |
 | 2026-12-31 09:42 | `40e059d` / Lite 2.1.5，Latest 2.1.3 | 首次建立上下文；核对 Fork 9 个提交、6 次运行、历史实测及三层 Git 快照。 | 既有 Windows lint 修复已核实；本轮未改业务。首录 16 个开放 ID，包括 MAC-001 和 CI-001。 | 先核 CI 容量、普通 release 回收路径和无 GPU 实测；按 §16 收尾。 |
+| 2026-12-31 11:35 | `353195f` / Lite 2.1.5 | 恢复并推送 4 个已验证提交，复查离线守卫 | 生产运行图清理通过；旧 CI 不覆盖新 SHA | 完成 CI-001、OFFLINE-003 和性能复测 |
+| 2026-12-31 11:37 | `353195f + Core` / Lite 2.1.5 | 修复纯文本尾空白及 CRLF；对照原文和备份重启 | Core 全套通过，程序员规则预算与敏感保护已回归 | Windows 离线探针与实装 |

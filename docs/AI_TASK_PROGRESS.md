@@ -9,22 +9,22 @@
 |ID|优先级|状态|交付/待做|
 |---|---|---|---|
 |CTX-001|P0|DONE|恢复上下文并建立接力|
-|OFFLINE-001|P0|COMMITTED|删除生产联网服务、调用、设置/UI，保留安装迁移|
-|OFFLINE-002|P0|COMMITTED|审计四目标和残留，生产依赖守卫|
-|DEV-001|P1|COMMITTED|新装纯文本、旧值兼容、读取源头验证|
-|DEV-002|P1|COMMITTED|规则矩阵、补缺、敏感保护和提示|
-|RULE-001|P1|COMMITTED|匹配预算、超限决策与测试一致性|
+|OFFLINE-001|P0|DONE|删除生产联网服务、调用、设置/UI，保留安装迁移|
+|OFFLINE-002|P0|DONE|审计四目标和残留，生产依赖守卫|
+|DEV-001|P1|DONE|新装纯文本、旧值兼容、读取源头验证|
+|DEV-002|P1|DONE|规则矩阵、补缺、敏感保护和提示|
+|RULE-001|P1|DONE|匹配预算、超限决策与测试一致性|
 |WIN-002|P1|COMMITTED|实际渲染器与恢复诊断|
 |WIN-001|P1|COMMITTED|软件渲染成本、恢复、焦点与探针|
 |MAC-001|P1|COMMITTED|Info/Debug 下 60/300 秒回收与取消|
-|CLIP-001|P2|TESTED|先测纯文本副本再优化|
-|DB-001|P2|TESTED|release 1k/10k/50k 搜索与写入|
+|CLIP-001|P2|DONE|先测纯文本副本再优化|
+|DB-001|P2|DONE|release 1k/10k/50k 搜索与写入|
 |PERF-001|P1|IN_PROGRESS|循环窗口、空库、混合库资源|
 |PERF-002|P1|IN_PROGRESS|空闲任务/CPU/唤醒|
 |PERF-003|P2|IN_PROGRESS|隐藏取消及读取范围复核|
-|DATA-001|P0|COMMITTED|合成旧配置/历史/备份恢复回归|
-|CI-001|P0|TODO|平台独立冒烟与安装、保留总门禁|
-|OFFLINE-003|P1|TODO|Windows 离线探针及断网实测边界|
+|DATA-001|P0|DONE|合成旧配置/历史/备份恢复回归|
+|CI-001|P0|IN_PROGRESS|平台独立冒烟与安装、保留总门禁|
+|OFFLINE-003|P1|IN_PROGRESS|Windows 离线探针及断网实测边界|
 |DOC-001|P1|TODO|上下文、README、双语版本/性能与验收文档|
 |CI-002|P1|TODO|同 SHA CI、Release、Mac 签名及安装验证|
 |RELEASE-001|P1|TODO|核 8 包及 SHA256 后才公开，区分发布/文档 SHA|
@@ -49,3 +49,9 @@
 - 10:40 app platform/{mod,watchdog,trim}、selftest：初始化/恢复真实后端分状态日志、WARP 切换后沿用低资源材质、主视图降低阴影；Mac 60/300 先回收并独立记录自测字节，增加 Info 探针。现有 GPUI 19 补丁 vendor --check 通过，无 vendor 变更。macOS clippy 通过；Windows cfg 待 CI。准备平台提交。
 - 10:41 b46e3d0 已提交，3 个本地提交未推送，索引空、bench.rs 未暂存。继续 CLIP-001/DB-001，保留借用接口与数据库双列，转移 watcher/手动读取持有的文本。
 - 10:46 接力核对 main +3，索引空；CLIP-001/DB-001 修改 core bench/clipboard/{ingest,watcher,mod}/ops/items 和本文。cargo test --locked --workspace 通过，cargo test --locked --release -p kwikpaste-core --lib -- --ignored --nocapture --test-threads=1 bench::lite_benchmark bench::profile_text_buffers 两项通过，1 KiB 至 4 MiB 输入转移后 reused=true，50k 记录 FTS/短词 P95 分别 1.522/9.235 ms。准备提交。旧本地二进制 15611040 字节，SHA256 70b3130c8e30c839d076302d0dc235acb0fcc5a35a289ef4d227a3bf924560e6，非已核 SHA 的正式包。
+- 10:47 353195f 提交后工作区索引空，4 个提交待推送。开始 CI-001/OFFLINE-003：拆 Windows/macOS job、保留完整发布门禁，补 WARP 日志/安装便携/隔离离线探针。并行开始 cargo build --locked --release -p kwikpaste-app。
+- 10:51 353195f macOS arm64 Release 编译通过（15056048 B，SHA256 93110471712a15f21182be11829189ae73597e7678d232b8772a0927a8aec81d），开始隔离 Info 空库 65/120/305 s 及 100/20 次循环。两个 workflow 已分平台保留发布全依赖，actionlint 首次报 native-release 原有 4 个 ShellCheck 告警，待修。
+- 10:54 OFFLINE-003 新合成端到端 ops::tests::offline_programmer_workflow 首次失败：历史原文末尾 LF 在纯文本粘贴被 trim_end 去掉。修正列表和全局纯文本写回，保留既有单行 CRLF 表格粘贴契约；多行原样。
+- 10:56 cargo fmt 首次拒绝 Core 的 2024 let chain，改用 Option::filter，不变更 edition。
+- 11:35 续接 429：main 353195f7fa479699ca6f557d0540c82af5af6798，原 +4/-0，已 push origin main 并核远端；索引空，8 个 M 详见上下文 §9，非本轮修改 0。gh 已认证，Fork ADMIN，仅 2.1.3 已发，旧运行无本轮 SHA。6 个成员均 2.1.5。复验四目标生产树 Win 438/438、Mac x64 489/arm64 488，无 updater/reqwest/hyper/native-tls；NullHttpClient 未替换，五个迁移和 release/配置/UI 守卫通过。恢复了上一轮空库 Info 1 轮与基准原始结果，仅补跑缺失组。纯文本 LF 修复后离线整链路回归通过。下一步补离线探针和实装、同 SHA 门禁。
+- 11:37 DEV / RULE / DATA 回归：全 core 首次 471 通过、1 失败（旧富文本编辑断言要求删尾空格），修正为要求保留；单行表格仅剥末尾 CRLF，保留空单元格和普通单行换行。复跑 cargo test --locked -p kwikpaste-core 通过（472 + 集成测试，6 ignored）。普通/中文、用户编号和短横线、代码/JSON/SQL/日志、规则启停与 Include/Ignore/Sensitive、大小边界、纯文本回写、去重、FTS、备份清理再启动均通过；没有重跑已成功的 release 基准。

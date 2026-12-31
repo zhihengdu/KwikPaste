@@ -50,6 +50,17 @@ pub fn write_text_fragment(
     backend.set(vec![ClipboardWrite::Text(text.to_owned())])
 }
 
+/// 仅去掉单行制表符分列表格附带的 CRLF，不删除末尾空单元格、缩进或代码的行尾。
+pub(crate) fn plain_for_paste(text: &str) -> &str {
+    if let Some(row) = text
+        .strip_suffix("\r\n")
+        .filter(|row| !row.contains(['\r', '\n']) && row.trim_start().contains('\t'))
+    {
+        return row;
+    }
+    text
+}
+
 fn write_text(
     backend: &dyn ClipboardBackend,
     guard: &WritebackGuard,
@@ -57,10 +68,9 @@ fn write_text(
     plain: bool,
 ) -> Result<()> {
     // 纯文本模式下，OS 提供的 plain 表示优先；缺失时退回 content（plain 文本场景下 content 即纯文本）。
-    // 去掉末尾空白：Excel 等来源的纯文本自带结尾换行，粘贴后会多出一行。
     let (content, sub_kind) = if plain {
         let text = item.search_text.as_deref().unwrap_or(&item.content);
-        (text.trim_end().to_owned(), None)
+        (plain_for_paste(text).to_owned(), None)
     } else {
         (item.content.clone(), item.sub_kind)
     };
@@ -230,9 +240,9 @@ mod tests {
         assert!(guard.should_skip(&read_item.content_hash));
     }
 
-    // 纯文本模式：去掉末尾空白（Excel 单元格复制自带 \r\n）。
+    // 单行表格仍能粘贴到目标单元格而不新建一行。
     #[test]
-    fn plain_mode_trims_trailing_whitespace() {
+    fn plain_mode_removes_single_table_row_terminator() {
         let (_dir, store) = temp_store();
         let guard = WritebackGuard::new();
         let clipboard = MemoryClipboard::new();
@@ -253,11 +263,7 @@ mod tests {
             let item = text_item("  edited phrase \r\n", None, None);
             write_to_clipboard(&clipboard, &store, &guard, &item, plain).unwrap();
 
-            let expected = if plain {
-                "  edited phrase"
-            } else {
-                "  edited phrase \r\n"
-            };
+            let expected = "  edited phrase \r\n";
             assert_eq!(clipboard.snapshot().text.as_deref(), Some(expected));
             let read_item = read_back(&clipboard, &store);
             assert_eq!(read_item.content, expected);

@@ -1495,7 +1495,7 @@ fn rich_text_edit_drops_formats_and_unchanged_save_is_a_noop() {
         block_on(core.copy_item(&id, false)).unwrap();
         assert_eq!(fixture.clipboard.snapshot(), text("  edited plain text  "));
         block_on(core.copy_item(&id, true)).unwrap();
-        assert_eq!(fixture.clipboard.snapshot(), text("  edited plain text"));
+        assert_eq!(fixture.clipboard.snapshot(), text("  edited plain text  "));
         block_on(core.prepare_paste(&id, false)).unwrap();
         assert_eq!(fixture.clipboard.snapshot(), text("  edited plain text  "));
     }
@@ -1706,5 +1706,91 @@ fn rejected_secrets_never_reach_history_or_fts_and_old_records_remain() {
         1
     );
     assert!(block_on(core.find_item(&previous)).unwrap().is_some());
+    block_on(core.shutdown()).unwrap();
+}
+
+/// 离线回归：真实监听入库路径、FTS、规则热更新、内存剪贴板和合成库备份往返。
+#[test]
+fn offline_programmer_workflow_survives_cleanup_and_restart() {
+    use crate::backup::{
+        BackupExportMode, BackupImportStrategy, BackupScope, ExportHistoryBackupOptions,
+        ImportHistoryBackupInput,
+    };
+    use crate::clipboard::rules::{effective_rules, test_rule, RuleMatch};
+
+    let fixture = Fixture::new();
+    let core = fixture.start();
+    let code = "fn offline_probe() {\n\tprintln!(\"离线 syntheticNeedle\");\n}\n";
+    let uid = "USER-4250";
+    let rules = effective_rules(&core.settings().clipboard.custom_rules);
+    let user_rule = rules.iter().find(|r| r.id == "lite:userId").unwrap();
+    assert_eq!(
+        test_rule(&core.settings().clipboard, user_rule, uid)
+            .unwrap()
+            .status,
+        RuleMatch::Hit
+    );
+    copy_in(&core, text("本地剪贴板")).unwrap();
+    let id = copy_in(&core, text(code)).unwrap();
+    assert_eq!(copy_in(&core, text(code)).as_ref(), Some(&id));
+    let user = copy_in(&core, text(uid)).unwrap();
+    assert!(block_on(core.toggle_pinned(&id)).unwrap());
+    assert!(block_on(core.toggle_favorite(&user)).unwrap());
+    let search = || ClipboardItemQuery {
+        keyword: Some("syntheticNeedle".into()),
+        ..Default::default()
+    };
+    assert_eq!(block_on(core.list_items(search())).unwrap().total, 1);
+    block_on(core.copy_item(&user, false)).unwrap();
+    assert_eq!(fixture.clipboard.snapshot().text.as_deref(), Some(uid));
+    block_on(core.prepare_paste(&id, true)).unwrap();
+    assert_eq!(fixture.clipboard.snapshot().text.as_deref(), Some(code));
+
+    let patch = |enabled| {
+        json!({"clipboard":{"customRules":[{
+            "id":"offline-probe","name":"exclude","pattern":"probe-skip","action":"ignore",
+            "enabled":enabled,"mode":"prefix","priority":1
+        }]}})
+    };
+    block_on(core.update_settings(patch(false))).unwrap();
+    copy_in(&core, text("probe-skip-disabled")).unwrap();
+    block_on(core.update_settings(patch(true))).unwrap();
+    assert!(copy_in(&core, text("probe-skip-enabled")).is_none());
+    let backup = block_on(core.export_history_backup(
+        fixture.root().join("offline"),
+        ExportHistoryBackupOptions {
+            mode: BackupExportMode::Plain,
+            password: None,
+            scope: BackupScope::default(),
+        },
+    ))
+    .unwrap();
+    assert_eq!(backup.item_count, 4);
+    assert_eq!(block_on(core.clear_items(true, true)).unwrap(), 4);
+    assert_eq!(block_on(core.list_items(search())).unwrap().total, 0);
+    block_on(core.import_history_backup(
+        ImportHistoryBackupInput {
+            path: backup.path.into(),
+            password: None,
+            import_settings: true,
+        },
+        BackupImportStrategy::Overwrite,
+    ))
+    .unwrap();
+    block_on(core.shutdown()).unwrap();
+    drop(core);
+
+    let core = fixture.start();
+    assert!(copy_in(&core, text("probe-skip-after-restart")).is_none());
+    let restored = block_on(core.find_item(&id)).unwrap().unwrap();
+    assert!(restored.is_pinned);
+    assert_eq!(restored.content, code);
+    assert!(
+        block_on(core.find_item(&user))
+            .unwrap()
+            .unwrap()
+            .is_favorite
+    );
+    assert_eq!(block_on(core.list_items(search())).unwrap().total, 1);
     block_on(core.shutdown()).unwrap();
 }

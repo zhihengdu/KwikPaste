@@ -59,4 +59,5 @@ pub use storage::{validate_image_file_name, ImageStore, StoredImage, THUMBNAIL_M
 pub(crate) use storage::{FILE_THUMBNAILS_DIR, FORMATS_DIR, FORMATS_EXTENSION};
 pub use text_tools::TextTool;
 pub use watcher::WatcherPause;
+pub(crate) use write::plain_for_paste;
 pub use write::{write_text_fragment, write_to_clipboard};
