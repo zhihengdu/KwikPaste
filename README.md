@@ -33,6 +33,10 @@
 
 Windows 安装版运行安装程序；便携版完整解压后运行 `KwikPaste/KwikPaste.exe`。Mac 打开 DMG，将应用拖入「应用程序」。本 Fork 安装包没有上游更新签名或 Apple 公证，系统可能要求确认来源；macOS 更新后可能需重新授权辅助功能。每次下载可核对发布附件 `SHA256SUMS.txt`。
 
+## 本地打包与发布
+
+GitHub Actions 不再构建安装包。Windows 和 macOS 分别运行 `node scripts/release/build-lite.mjs`，各生成两个架构的包到 `dist/lite-v<版本>/`。合并八个包后运行 `node scripts/release/publish-lite.mjs` 校验；仅显式添加 `--draft --sha <构建提交>` 才会上传草稿，公开发布需手动确认。详见[本地发布步骤](docs/LOCAL_RELEASE.md)。
+
 ## 原生开发
 
 ```sh

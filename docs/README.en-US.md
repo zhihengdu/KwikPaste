@@ -17,4 +17,8 @@ Back up your data and quit the previous instance before installing. On Windows c
 
 Windows defaults to `--renderer=auto`: try hardware first, then D3D11 WARP. Exit the app before selecting `--renderer=software` (WARP only) or `--renderer=hardware` (no fallback). WARP still needs a working Direct3D runtime and desktop. See [Windows verification](WINDOWS_NO_GPU.md) and [measurements and limitations](PERFORMANCE_2.1.5.md).
 
+## Local releases
+
+GitHub Actions no longer builds packages. Run `node scripts/release/build-lite.mjs` once on macOS and once on Windows at the same commit. Combine the eight files in `dist/lite-v<version>/` and run `node scripts/release/publish-lite.mjs` to verify them. Only `--draft --sha <full-build-commit>` uploads a draft. Publication is manual. See the [local release checklist](LOCAL_RELEASE.md).
+
 [Development guidelines](../AGENTS.md) · [License](../LICENSE) · [Original project](https://github.com/ManSanDADADA/KwikPaste)

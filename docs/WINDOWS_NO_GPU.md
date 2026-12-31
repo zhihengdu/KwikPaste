@@ -18,9 +18,9 @@ WARP 使用较小初始图集、低资源效果、可见区分页及共享图片
 
 ## 验证范围
 
-开发机为 macOS，不能本地运行 Windows 安装包。Native CI 保留四架构构建及原有 WARP 自测，要求显式 software 和模拟无硬件 auto 两条路径均报告软件设备并真正出帧。x64 还执行面板不抢焦点断言、software 设备恢复故障注入、三阶段空闲 CPU 采样及 1000 条混合数据的隐藏资源探针，结果作为 `panel-invariants-x86_64-pc-windows-msvc` artifact 保存。最终运行链接与实测见 [PERFORMANCE_2.1.5.md](PERFORMANCE_2.1.5.md)。
+2.1.5 的 Windows 正式包由 macOS 交叉编译，已检查安装包和便携 ZIP 的内容，未在 Windows 实机运行。此前开发身份构建的测试结果和限制见 [PERFORMANCE_2.1.5.md](PERFORMANCE_2.1.5.md)。现在改为[本地打包与验收](LOCAL_RELEASE.md)，不再由 Actions 执行。
 
-CI 不替代真机验证：未在真实 Basic Display Adapter、完全无 vGPU 虚拟机、RDP 会话、物理 Device Removed/Reset、多屏高 DPI 和反复锁屏环境逐一验证，也没有据此承诺所有驱动均可恢复。
+开发构建冒烟不替代真机验证：未在真实 Basic Display Adapter、完全无 vGPU 虚拟机、RDP 会话、物理 Device Removed/Reset、多屏高 DPI 和反复锁屏环境逐一验证，也没有据此承诺所有驱动均可恢复。
 
 在专用 Windows 测试桌面、无其它实例时执行：
 
@@ -53,4 +53,4 @@ powershell -NoProfile -STA -File tools\platform-probes\offline.ps1 -PortableZip 
 
 `-RequireDisconnected` 遇到活动的非回环接口会拒绝执行；不会操作网卡、防火墙或代理。不传此项时仅做主进程 TCP/UDP 数字端点采样，不能排除短连接，也不是物理断网证明。便携 ZIP 在随机临时目录解压，要求 `portable.txt`、无预置库，检查 exe 旁实际创建数据库。独立 exe 走自测数据根。测试不读系统剪贴板，不注入到真实应用，涵盖首启默认值、合成中英文代码和 SQL、手动收录、FTS 选中非最新记录、纯文本写回比对、进程重启复查、WARP 非激活出帧、隐藏帧增量和 CPU。`metrics.csv` 仅针对相应进程和环境。真实剪贴板事件、跨应用粘贴、物理断网与驱动故障不能由内存剪贴板自测替代。
 
-Native CI 分平台复用构建产物；Windows 双架构检查 software、模拟无硬件 auto、硬件模式拒绝回退。x64 另测故障注入、隐藏负载、当前用户安装/覆盖/卸载、便携 ZIP 重启。正式发布再验证正式身份及所有用户安装，必须同时通过 macOS 和 Windows 门禁。
+本地验收时，Windows 双架构都要检查 software、模拟无硬件 auto、硬件模式拒绝回退。x64 另测故障注入、隐藏负载、当前用户与所有用户安装/覆盖/卸载、便携 ZIP 重启。记录实际设备、构建提交和包的 SHA-256。

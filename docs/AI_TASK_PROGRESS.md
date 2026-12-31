@@ -2,7 +2,7 @@
 
 先读 `AGENTS.md`、`docs/AI_PROJECT_CONTEXT.md`、本文，再核 Git 三层差异、origin、gh headSha/jobs、Tag/Release。勿重做已完成任务、重复触发或重复发布。时间默认 2026-12-31 上海（CI 为 UTC）。
 
-**目标**：彻底离线、程序员文本优先、断网无 GPU Windows 核心场景、保留 macOS；代码、测试、性能证据、双语说明、分阶段提交和推送、CI 修复及同 SHA 正式发布。保留监听、编号/代码/文本/规则、FTS、去重、分组/备注/收藏/置顶、快捷键与普通/纯文本粘贴、托盘/自启、本地配置/库/备份、可选图片富文本图标、双平台安装与便携。不得改已发布 migration、安装/卸载交接、签名安全、数据路径和既有有效配置；不清旧历史、不合上游、不接触真实库/剪贴板或网络安全设置。只推 Fork `zhihengdu/KwikPaste` 的 `main`，不强推不移 Tag，不以单平台代替总门禁。仅隔离自测和合成数据，缺实测要明示。
+**目标**：彻底离线、程序员文本优先、断网无 GPU Windows 核心场景、保留 macOS；代码、测试、性能证据、双语说明、分阶段提交和推送。维护者已改为本地构建并手动提交草稿，以下日志中旧 CI 要求只作历史记录，不再触发。保留监听、编号/代码/文本/规则、FTS、去重、分组/备注/收藏/置顶、快捷键与普通/纯文本粘贴、托盘/自启、本地配置/库/备份、可选图片富文本图标、双平台安装与便携。不得改已发布 migration、安装/卸载交接、签名安全、数据路径和既有有效配置；不清旧历史、不合上游、不接触真实库/剪贴板或网络安全设置。只推 Fork `zhihengdu/KwikPaste` 的 `main`，不强推不移 Tag，不以单平台代替总门禁。仅隔离自测和合成数据，缺实测要明示。
 
 **起点** `a9ec1596f4ba490bd75341006afcd4a38e24c201`，业务 `40e059d4ddab57d41c6ddf37bb60f08e6c116891`。main 与 origin/main 相同，未推送、暂存、未暂存和未跟踪均 0。首次读取六份必读文档，原无进度文件。Git status/remote/branch/log/diff/ls-files、fetch --tags、gh auth/workflow/run/release 均已核。旧 Native CI `52721586695` 40e059d failure（Windows Check+双 Build 成功，Mac cancelled，冒烟跳过），`52716748484` 323fa0afac053d60de9f9296015bf0d12decdd4f queued；均非本轮。仅 lite-v2.1.3 正式，2.1.5 无 Tag/草稿。
 
@@ -23,11 +23,12 @@
 |PERF-002|P1|PARTIAL|空闲任务/CPU/唤醒|
 |PERF-003|P2|PARTIAL|隐藏取消及读取范围复核|
 |DATA-001|P0|DONE|合成旧配置/历史/备份恢复回归|
-|CI-001|P0|IN_PROGRESS|平台独立冒烟与安装、保留总门禁|
+|CI-001|P0|PARTIAL|已停用 Actions 构建，正式包实机验收待补|
 |OFFLINE-003|P1|IN_PROGRESS|Windows 离线探针及断网实测边界|
 |DOC-001|P1|DONE|上下文、README、双语版本/性能与验收文档|
-|CI-002|P1|IN_PROGRESS|同 SHA CI、Release、Mac 签名及安装验证|
-|RELEASE-001|P1|TODO|核 8 包及 SHA256 后才公开，区分发布/文档 SHA|
+|CI-002|P2|DONE|两架构 Mac DMG、归档与严格签名已核，未公证|
+|CLIP-002|P2|TODO|复测 Windows HTML 临时图片内嵌失败|
+|RELEASE-001|P1|PARTIAL|同一草稿 9 个附件及说明已核，待维护者手动确认公开|
 
 ## 事件日志（最后条目为当前阶段和最近更新；未另记的状态沿用上条）
 
@@ -58,3 +59,6 @@
 - 11:48 45431f0 本地 core 修复已推送；353195f、45431f0 均未见自动 CI。CI-001/OFFLINE-003：分开 build-windows/build-macos，保留四构建/四冒烟和 Release 全依赖；旧 macOS 15 两池连续未分配，按 runner-images 支持列表换原生 macos-26 和 macos-26-intel，不改变目标或最低 OS。复用同一二进制，增加硬件禁止回退、实际 WARP 日志、设备恢复结果、安装重装卸载和便携探针。tools/platform-probes/offline.ps1 与 app selftest/platform/{instance,probe,seed} 使用空目录、MemoryClipboard、干扰项、FTS、原文回写、重启、隐藏帧、端点采样；-RequireDisconnected 仅检查已隔离 VM，不更改网络。Mac Release 双进程 capture/reopen 通过，PowerShell 语法检查、actionlint、fmt/check、workspace test（823 通过，7 ignored）/clippy、Release build 通过。Mac 补测万条完成，空库第二轮 305 s 后锁屏，脚本自行停止，未绕过锁屏；下一步整理实测、打包检查、最终 SHA CI。
 - 11:55 8e1fdf7df216db30177304f237c5084ff908d877 已推送，无同 SHA 自动运行。PERF 采样：353195f Info 100/100 首帧 P95 5.054 ms；空库 120/305 s 31.0/31.3 MiB，两轮证实 60/300 回收均调用但返回 0；万条文本 120/300 s 38.9/39.9 MiB。空库第 2 轮锁屏前有 305 s，之后未交互，混合库沿用旧测。CSV 和限制见 PERFORMANCE_2.1.5.md。Mac production-identity 编译通过。Finder 布局 AppleEvent -1712，换 CI=true 非交互打包成功；发现 ad-hoc 的 # designated 行与原 release grep 不符，Lite 改为严验 Signature=adhoc、DMG 校验、解包严格验签和 cmp，证书分支不变。隔离重放工作流检查和 check-native-artifacts 均通过。
 - 11:57 b9167ec 中英说明、两份 CSV、Lite 非交互打包校验已推送。接力补全 §5/11/12/15/18 现状（长行脚本首次解析错误，已改为按 UTF-8 读入，索引空）。下一步核最终 headSha，如无运行则 gh workflow run native-ci.yml --ref main；全绿前不触发 publish_lite。
+- 15:31 构建 SHA `e92aa45146a2f9aae6f01d94a823f722f04c6986`，`dist/lite-v2.1.5/` 共 8 包和校验文件；macOS 两架构签名通过。Windows 两个架构均为交叉构建，未做正式包实装。旧 Native CI 52897639590 首次运行 Windows Core 的 `html_temp_images_are_embedded` 失败，Apple Silicon 构建取消。
+- 16:09 用户改用本地发布。`ab10ada` 已推送，停用并移除五条构建工作流，未触发新构建。52716748484 已取消，52897639590 重跑 queued、无 job，取消返回 409。保留历史，勿重启或删除。已更新原草稿 505062531 的目标、标题及说明，9 个附件回下载字节相同，未创建实际标签或改变 Latest。后续按 [本地发布步骤](LOCAL_RELEASE.md) 操作，先复核 Windows 实机和 CLIP-002；由维护者手动公开。
+- 16:14 `ab10ada` 新脚本已在独立目录实际构建 Apple Silicon / Intel 两套包，DMG、架构及归档签名通过，未替换 `e92aa45` 草稿附件。Windows 新入口未在 Windows 上运行。发布脚本 18 项本地与模拟 GitHub 场景通过，真实草稿再次核对无变更。

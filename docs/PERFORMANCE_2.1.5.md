@@ -115,9 +115,11 @@ SQLite 仍使用既有连接池和 WAL，不调整生产缓存、不新增定期
 
 macOS 沿用 changeCount 变化检测和现有轮询间隔，无变化不重复读取载荷；回调加 autoreleasepool，在获取应用与光标前拒绝相同序号。Windows 沿用事件监听和有限读取重试，不新增忙等待线程。不合并不同序号的正常重复复制，不改隐私过滤规则。
 
-## Windows 与 CI 的范围
+## Windows 验证范围
 
-开发机不能本地执行 Windows。Native CI 保留 Windows x64 / ARM64 与 macOS Apple Silicon / Intel 的构建和冒烟，新增 software WARP 恢复、空闲 CPU、合成 1000 条隐藏资源探针。工作流及报告入口：[Native CI](https://github.com/zhihengdu/KwikPaste/actions/workflows/native-ci.yml)、[Native Release](https://github.com/zhihengdu/KwikPaste/actions/workflows/native-release.yml)。请按发布提交的 headSha 核对运行，Windows 探针报告附在相应运行的 artifact。
+2.1.5 的 Windows x64 / ARM64 正式包在 macOS 上交叉编译，验证了 PE、安装器载荷、便携 ZIP 和迁移校验和，未在 Windows 真机安装或运行。此后改用[本地构建与手动发布](LOCAL_RELEASE.md)。
+
+[历史 Native CI 52897639590](https://github.com/zhihengdu/KwikPaste/actions/runs/52897639590) 第一次运行使用 `e92aa45`，Windows 双架构开发构建、冒烟、安装包任务成功，但 x64 Core 的 `clipboard::read::tests::html_temp_images_are_embedded` 失败（480 通过、1 失败、6 忽略）。Mac Intel 构建及核心测试通过，Apple Silicon 构建取消。不能把这些结果记为正式包实装通过。
 
 Basic Display Adapter、无 vGPU 虚拟机、RDP、真实 Device Removed / Reset、多屏高 DPI、锁屏恢复、1 小时闲置与系统压力恢复均未逐一真机验证。WARP 故障注入和 hosted runner 结果只覆盖其测试环境。软件渲染使用及限制见 [WINDOWS_NO_GPU.md](WINDOWS_NO_GPU.md)。
 

@@ -2,13 +2,15 @@
 
 ## 1. 当前项目摘要
 
-**KwikPaste Lite 源码 2.1.5，发布目标 `lite-v2.1.5`。** 当前开发接力、运行状态和提交见 [AI_TASK_PROGRESS.md](AI_TASK_PROGRESS.md) 和 §21。2026-12-31 11:31 恢复时仅 `lite-v2.1.3` 已公开，2.1.5 无 Tag、草稿或 CI。§2 的原始审计基线和 §6、§12、§15 中的旧测量保留作对照，不能当新版本结果。
+**KwikPaste Lite 2.1.5，构建提交 `e92aa45`，Release 为未公开草稿，Latest 仍为 `lite-v2.1.3`。** 2026-12-31 起按维护者要求改为[本地构建、手动提交](LOCAL_RELEASE.md)，不再由 GitHub Actions 构建。当前状态见 §15、§21 及 [AI_TASK_PROGRESS.md](AI_TASK_PROGRESS.md)；§2 和旧运行表是历史快照。
 
 - 本轮从 `a9ec159` 继续，代码与依赖树以根 workspace 为准。仅向 `zhihengdu/KwikPaste` 的 `main` 推送；不移动 Tag。安装、配置、迁移、旧历史和本地签名契约不变，不接触用户库、剪贴板或机器网络策略。
 - `2de0e39` 移除剩余联网服务和 UI，updater 仅作本地升级契约测试；`3f5c67e` 新装/重置默认纯文本，旧值保留；超预算的未决排除/敏感规则保护性拒收；`b46e3d0` 独立执行 Mac 回收并记录实际 Windows 后端；`353195f` 复用文本缓冲、扩展真实查询基准。合成数据证据见 [性能记录](PERFORMANCE_2.1.5.md)。
-- 收尾重点：平台独立验证、Windows 无 GPU/断网探针、普通日志级别下 macOS 资源复测及完整发布门禁。不要重复已完成的基准或绕过失败的 CI。
+- 本次草稿附件均已回下载校验。Windows x64 HTML 临时图片测试失败，Windows 正式包尚未实机安装；不得将停用 Actions 记为测试通过，也不要重启构建工作流或擅自公开草稿。
 
 ## 2. 初始审计时间与版本基准（09:16，非当前 HEAD）
+
+更新：16:09 复核 `main` 与 `origin/main` 为 `ab10ada`，改动仅涉及构建、发布和说明；草稿仍指向实际打包的 `e92aa45`，尚无 `lite-v2.1.5` Git 标签。
 
 | 项目 | 审计值 | 复核依据 |
 | --- | --- | --- |
@@ -31,7 +33,7 @@
 | 复制代码、编号、普通文本；自定义匹配及逐条开关 | 25 个内置检测项、字面量/正则、独立 `enabled`、测试输入、保存和重启回归。 | 编号不是任意 Unicode 子串；规则大小预算与收录上限不同，见 RULE-001。 |
 | 不要同步、扩展、文件历史 | 原生工作区删除服务和扩展打包；文件格式否决本次收录。 | 兼容字段、历史库行、旧备份、许可证和 1.x 源码仍在；未承诺数据擦除或完全断网。 |
 | 保留必要图片、文本历史 | 文本/图片、检索、置顶、收藏、分组、备注、复制粘贴、备份；图片、富文本与来源图标可分别关。 | 默认三项开；路径字符串可收录。复制图片文件与复制位图不同，见 §5。 |
-| 用 `gh` 管理 Actions / Release，保留兼容能力 | Fork 专用发布守卫和校验流程已提交；CLI 已能读取运行与附件。 | 仅手动下载升级，待同 SHA CI、四架构产物与验收。无自动升级源；不为跑绿跳过 WARP。 |
+| 本地构建，手动提交 GitHub Release | 四目标打包，`gh` 只上传草稿，维护者决定何时公开。 | GitHub-only，无自动升级源。安装、WARP 与富文本问题见 §11、§13。 |
 
 ## 4. 项目架构与核心模块
 
@@ -71,7 +73,7 @@ flowchart LR
 | 配置与清理 | 读写 `settings.json`、校验 patch、定时与插入触发保留策略 | `C/settings/store.rs`、`C/settings/model.rs`、`C/clipboard/cleanup.rs`、`C/db/retention.rs` | `Core::update_settings`、`SettingsStore::update` / `commit_update`、`write_atomic`、`CleanupScheduler` | `SettingsUpdated` → `A/platform/settings.rs::follow` | 对象深合并，数组整替；坏配置保护、规则回滚。清理 tick 60 s、请求防抖 1.5 s，区别于 UI 闲置。 |
 | 隐藏与闲置 | 取消预览和读取、清位图、安排唯一闲置任务 | `A/platform/trim.rs`、`A/clipboard/view/list.rs`、`O/mac/mod.rs`、`O/win/mod.rs` | `IdleTrim`、`schedule`、`any_visible` | `PanelEvent`、窗口关闭订阅 | 显示时取消，60 s 再检查可见性；Win 请求收缩工作集，Mac 60/300 s 尝试归还空闲堆页，已独立于日志。 |
 | 安装 / 备份 / 升级 | 本地覆盖安装与备份恢复 | `S/bin/pack.rs`、`S/stub/mod.rs`、`A/setup/mod.rs`、`A/setup_mac.rs`、`C/backup.rs` | `stub::run`、`run_if_requested`、`merge_items`、`overwrite_import` | `S/install.rs`、`R/verify.rs` | updater 仅 cfg(test)，本地安装、历史签名和清单契约保留。 |
-| 构建发布 | 编译检查、冒烟、装包、草稿 | `.github/workflows/native-ci.yml`、`.github/workflows/native-release.yml` | `check`、`build-*`、`smoke-*`、`install-test`、`publish-lite` | `scripts/release/package-native.mjs`、`scripts/release/publish-lite.mjs`、`gh` | 已定义，未在本 Fork 完整跑通。CI 开发身份构建和正式包有区别。 |
+| 构建发布 | 本地编译、装包、草稿 | [build-lite.mjs](../scripts/release/build-lite.mjs)、[publish-lite.mjs](../scripts/release/publish-lite.mjs) | `production-identity`、`--draft --sha` | `package-native.mjs`、`check-native-artifacts.mjs`、`gh` | 只提交草稿，不由推送或标签触发。开发身份冒烟不是正式包验收。 |
 
 ## 5. 已实现功能及精简范围
 
@@ -119,21 +121,23 @@ flowchart LR
 
 `2de0e39` → `3f5c67e` → `b46e3d0` → `353195f`（见 §1），`45431f0` 修正纯文本粘贴与离线重启回归，`8e1fdf7` 拆 CI 并加独立 WARP 探针。11:49 写入前均已推送，工作树、索引干净。
 
+`b9167ec` 修正 Mac 归档校验，`e92aa45` 为本地四架构构建 SHA；`ab10ada` 删除五个构建工作流，改为本地脚本，保留独立验包与渠道隔离。
+
 ## 7. 已提交但未推送的修改
 
-2026-12-31 11:31 续接前 `main` 超前 4、落后 0；已正常推送 `a9ec159..353195f`，远端 SHA 已复核。无其它分支需要合入。
+2026-12-31 16:09 文档整理前，`ab10ada` 已正常推送，`main` 无未推送提交。
 
 ## 8. 暂存区修改
 
-恢复点索引为空。只按任务路径分批暂存。
+本轮开始及 `ab10ada` 提交后索引均为空。只暂存本轮改动。
 
 ## 9. 工作区未暂存修改
 
-恢复时 8 个 M：`native-ci.yml`、`native-release.yml` 拆矩阵，`tools/platform-probes/device-loss.ps1` 补恢复日志断言，`C/clipboard/{mod,write}.rs` 和 `C/ops/{items,tests}.rs` 修复尾换行丢失并回归，另有接力文档。新工作流引用的 `offline.ps1` 尚待实现；actionlint 通过不代表实际脚本完备。
+构建流程切换前已有两份 AI 文档各一条本地 11:58 运行记录，保留原状。版本说明已并入 `ab10ada`，后续仅更新发布步骤、验收边界与接力状态。
 
 ## 10. 未跟踪文件与开发进度
 
-恢复点无未跟踪文件，之后的阶段见 §21 和 [接力表](AI_TASK_PROGRESS.md)。
+`docs/LOCAL_RELEASE.md` 记录本地操作。`dist/` 和 `target/` 下的产物、下载副本及日志不入库。
 
 ## 11. 当前问题清单
 
@@ -143,8 +147,8 @@ flowchart LR
 
 | ID · 模块 / 问题 | 优先级 | 状态 | 表现、原因与影响 | 证据 / 提交 | 建议及验收条件 |
 | --- | --- | --- | --- | --- | --- |
-| CI-001 · 四架构门禁 | P0 | in-progress | 旧 Mac 分配失败曾拖停 Windows 冒烟；现拆平台，并保留正式总门禁。 | `8e1fdf7`，§15 | 复核最终 SHA 全部 job 和探针。 |
-| RELEASE-001 · 发布闭环 | P1 | in-progress | README 已指向 Latest，2.1.5 文案仅为发布稿。 | `README.md`、§15 | 通过同 SHA CI、正式打包，核 Tag、8 包与校验文件后再公开。 |
+| CI-001 · 四架构验证 | P0 | in-progress | 已停止 Actions 构建，本地四架构包均完成，不能用旧开发构建冒烟替代实装。 | `e92aa45`，§15 | 在隔离的双平台桌面验收正式包，保留实际结果和 SHA。 |
+| RELEASE-001 · 发布闭环 | P1 | in-progress | 已更新 2.1.5 草稿及说明，9 个附件逐字节校验通过。 | §15、[步骤](LOCAL_RELEASE.md) | 待维护者验收、手动公开并核对标签和下载。 |
 | WIN-001 · 无 GPU 安装/恢复风险 | P1 | suspected | 有 WARP 与有限重试，缺系统组合实测；驱动、桌面或高 DPI 切换能否稳定恢复未知，未确认黑屏。 | `ca582cf`、`e62dfd2`、`G/gpui-pre-windows/src/platform.rs`、`A/intro/install.rs`、§13 | 先在 x64 走自动与强制软件，验安装、绘制、搜索、粘贴、锁屏恢复；故障注入后能出帧或有界退出重启，不忙循环。 |
 | WIN-002 · 实际后端 | P2 | fixed-unverified | `b46e3d0` 已用应用 target 记录设备和恢复。 | `A/platform/watchdog.rs` | 实跑核对渲染日志及故障注入。 |
 | PERF-001 · 窗口循环后驻留 | P1 | suspected | 阶段版空库 100 次后 RSS 404.469 MiB，设置 20 次后独立样本 Footprint 高于基线；采样边界/窗口资源/分配器有待拆分，未证实泄漏。 | `ca582cf`、`e62dfd2`；`A/preferences/view.rs`、`A/clipboard/view/viewer.rs`、`A/platform/trim.rs`、§12 | 解锁桌面多轮同条件，追踪窗口、订阅、图集和缓存。关闭后数目回归，65/305 s 及 1 h 无持续增长，报告异常样本。 |
@@ -152,7 +156,7 @@ flowchart LR
 | IMG-001 · 高分辨率格式取舍 | P2 | confirmed | 48 MP WebP Rust 路径仍有约 247 MiB 单进程峰值 RSS；同尺寸 PNG ImageIO 更省内存却更慢。非所有格式收益。 | `e62dfd2`；`C/imaging/image_io.rs`、`A/clipboard/view/image_cache.rs`、§12 | 只在确有大图负载时按格式 A/B；对照峰值及耗时，方向/透明/色彩/异常尺寸通过，不损原图。 |
 | SEC-001 · 历史路径留存 | P2 | confirmed | 旧 files 行被隐藏而非擦除，备份/覆盖恢复仍可能含路径；常规清空不保证清除这些旧数据。未见外传证据。 | `ca582cf`；`C/backup.rs::merge_items` / `overwrite_import`、`C/db/retention.rs`、[精简说明](LITE_CHANGES.md) | 维护升级提示及合成旧库回归；合并跳过且计数，覆盖恢复有备份且不展示。任何擦除需另定迁移和恢复方案。 |
 | PERF-003 · 取消后在途工作 | P2 | suspected | 取消外层任务不保证已执行的 SQLite 或阻塞解码立即停止；当前有票据和许可，是否仍产生可见浪费待测。 | `e62dfd2`；`C/runtime.rs::read_task`、`C/clipboard/storage.rs`、`A/clipboard/view/list.rs` | 快滚、隐藏、换查询、同 key 重试下跟踪队列和完成数；上限有效、旧结果不覆盖、写操作完成，闲置后无持续任务。 |
-| CI-002 · macOS 归档签名 | P2 | fixed-unverified | 关闭 updater 签名曾同时关闭应用签名；脚本已修、本地 Apple Silicon 有验证，正式流水线与 Intel 未闭环。 | `40e059d`；`scripts/release/package-native.mjs`、`scripts/ci/check-native-artifacts.mjs` | 两种 Mac 归档解开后严格 codesign、架构/版本、DMG 和 SHA 校验均通过，无 updater 产物。 |
+| CLIP-002 · Windows HTML 临时图片 | P2 | confirmed | `html_temp_images_are_embedded` 未找到预期内嵌数据，原因待复现。 | `e92aa45`、`C/clipboard/read.rs`、§15 | Windows x64 用合成图片复测，仍须拒绝临时目录外的文件。 |
 | MAC-002 · 登录启动后卸载辅助进程 | P2 | suspected | 本分支 LaunchAgent 未带上游新增的进程组设置，退出后清理子进程可能被一同结束；本 Fork 未复现。 | `f86f3bb` 对比上游 `f51ce75`；`O/autostart.rs`、`A/platform/uninstall_mac.rs` | 在隔离账户用无害标记子进程对照登录/手动启动，核实能否存活至任务完成；不在真实账户卸载或清数据。 |
 | BUILD-001 · 精简残留辨识 | P3 | confirmed | Core manifest 与部分注释仍提单图文件、同步；历史声明、清理代码与图标依赖易被误删。未证实存在独占可删运行依赖。 | `16b5efd`、`ca582cf`；`crates/kwikpaste-core/Cargo.toml`、`C/clipboard/icon.rs`、`scripts/ci/check-forbidden-deps.mjs` | 按四目标依赖树复核；清陈旧说明，保留合法用途与许可证。禁用服务不进入产物，来源图标正常。 |
 
@@ -234,7 +238,7 @@ W2 三档写入 max 约 255 / 364 / 348 **ms**，与 P95 相差大，待排查�
 
 ### 12.3 缺口和目标
 
-Mac 隐藏 120 s Footprint ≤28 MiB、深闲置 ≤25 MiB、唤起首帧 P95 ≤30 ms；Windows 空闲 CPU ≤单核 0.5%、首帧 P95 ≤100 ms，均为原报告目标。M1 首帧单轮低于目标，内存未达。缺少当前正式包冷启动到可用时间、生产监听唤醒/小时、长时线程趋势、Windows Lite 三种内存及 WARP 性能、恢复分位、2.1.5 正式包体积。§15 仅列已发布附件字节数。没有用理论估算填补缺失项。
+Mac 隐藏 120 s Footprint ≤28 MiB、深闲置 ≤25 MiB、唤起首帧 P95 ≤30 ms；Windows 空闲 CPU ≤单核 0.5%、首帧 P95 ≤100 ms，均为原报告目标。M1 首帧单轮低于目标，内存未达。缺少当前正式包冷启动到可用时间、生产监听唤醒/小时、长时线程趋势、Windows Lite 三种内存及 WARP 性能、恢复分位。§15 区分草稿与已发布附件。没有用理论估算填补缺失项。
 
 ## 13. Windows 无 GPU 兼容状态
 
@@ -252,7 +256,9 @@ Mac 隐藏 120 s Footprint ≤28 MiB、深闲置 ≤25 MiB、唤起首帧 P95 �
 | software | 跳过硬件枚举，用空适配器 + `D3D_DRIVER_TYPE_WARP`，再从设备取回适配器。`platform.rs` 禁用 DirectComposition，用不透明 HWND 交换链。 | `directx_atlas.rs` 初始页 512，硬件默认 1024。`low_resource` 强制低开销，不改偏好；`ListModel::set_visible_only` 取消额外预取，共享 UI 解码许可，不等于无图形资源。 |
 | 安装器 | `S/stub/mod.rs` 解压，`KwikPaste.exe --setup` → `A/setup/mod.rs::run_app` → `A/intro/install.rs::run`，默认 Auto → `WindowsPlatform::new(false)`。 | 共用设备策略，无单独无 GPU 安装包；不能推断外壳透传所有应用参数。静默安装不证明安装 UI 出帧。 |
 | 恢复 | GPUI `platform.rs` 检测丢失；按检测后 0/100/250/500/1000/2000/4000/8000 ms 尝试，失败后 Auto 可在下轮切 WARP，进程内保持回退；重建可改用 HWND。 | 8 次耗尽标 failing 并暂停，明确 recheck 可解除暂停；`A/platform/watchdog.rs` 定期检查并可请求有序重启。脚本验证退出码 70。未证明所有驱动可恢复。 |
-| 补丁与断言 | `G/patches/gpui-pre-windows/`：0017 显式设备、0018 软件 HWND、0019 能力校验与恢复上限，沿用 0003 恢复设施。`A/selftest.rs` 断言 `software_renderer()` 且 `shown && frames > 0`。 | CI 设 `KWIKPASTE_SELFTEST=1` 和 `--selftest-smoke --selftest-expect-warp`，auto 另加 `--selftest-no-hardware`。应用层输出实际设备、回退原因及恢复结果，待运行断言。 |
+| 补丁与断言 | `G/patches/gpui-pre-windows/`：0017 显式设备、0018 软件 HWND、0019 能力校验与恢复上限，沿用 0003 恢复设施。`A/selftest.rs` 断言 `software_renderer()` 且 `shown && frames > 0`。 | 自测设 `KWIKPASTE_SELFTEST=1` 和 `--selftest-smoke --selftest-expect-warp`，auto 另加 `--selftest-no-hardware`。应用层输出实际设备、回退原因及恢复结果，待运行断言。 |
+
+**本轮 `e92aa45`**：Windows 双架构开发构建、冒烟和安装包检查成功，x64 Core 有 1 项失败；本地交叉编译的正式包未在 Windows 实机运行。以下为历史对照。
 
 **矩阵基准 `40e059d`**：“已编译”仅指对应目标 release 二进制产出；自动化列只记实际结果，脚本存在不能算通过。最近 CI 见 §15。
 
@@ -286,14 +292,17 @@ Mac 隐藏 120 s Footprint ≤28 MiB、深闲置 ≤25 MiB、唤起首帧 P95 �
 | ADR-08 · 2.1.4–5 | 保留面板和原生句柄，隐藏释缓存；用一个可取消计时任务，尽量保住焦点、粘贴目标和再唤起。 | A 保留 + B 释放安全资源；C 销毁重建、空壳窗口未完整 A/B，不能说已证伪。MAC-001 修复后继续定位固定成本；不加频繁强制工作集收缩。 | `b778eb0`、`ca582cf`、`e62dfd2`、`323fa0a`、`A/platform/trim.rs`、§12。 |
 | ADR-09 · 2.1.5 | JPEG/PNG 采用 ImageIO；大 WebP 保留受限 Rust，Windows 保留 WIC。 | M3 大 WebP 原生峰值更高，PNG 可能更慢；新 OS/解码器或输入分布改变时再做逐格式实验。 | `e62dfd2`、`C/imaging/image_io.rs`、`A/clipboard/view/image_cache.rs`。 |
 | ADR-10 · 2.1.5 | Fork 只发 GitHub 包，正式更新源关闭，不沿用上游私有签名；Mac 单独保留应用签名。 | 向 Tauri 全局透传 `--no-sign` 不可用；ad-hoc 不能替代 Apple 公证。只有具备独立渠道、签名与升级验证后才重评自动更新。 | `f845efd`、`40e059d`、`scripts/release/package-native.mjs`、`scripts/release/publish-lite.mjs`。 |
+| ADR-11 · 2026-12-31 | 按维护者要求取消 Actions 构建，改为本地双端打包和手动上传草稿。 | 不以构建队列状态代替本地测试和安装验收；不覆盖已发版或移动标签。 | `ab10ada`、[本地发布](LOCAL_RELEASE.md)。 |
 
-## 15. CI/CD 和 Release 状态
+## 15. 构建与 Release 状态
 
-12-31 11:55：`8e1fdf7` 及此前本轮推送未见自动运行。Windows CI / Release 安装不再依赖 Mac；正式总门禁不变。Mac 本地正式身份包验证时 Finder -1712，非交互 CI 打包成功；同步修复 ad-hoc 的隐式 designated requirement 前缀，增验 DMG 与 tar 严格签名。下表是原始审计，续接运行见 §21 和接力文档。
+12-31 16:09：Fork 已停用并移除 Native CI、Native Release、Native install-over-1.x、Nightly Release CI、Release CI，保留旧版 PR 检查、公告及非构建流程。`52716748484` 已取消；`52897639590` 首次运行失败，重跑显示 queued、0 个任务，GitHub 普通/强制取消均返回 409。未删除历史运行。以下早期审计仅作对照。
 
 2026-12-31 09:34 +08:00 复核。`gh auth status` 已认证；`gh workflow list --all` 共 11 个 active；`gh run list --limit 15` 仅 6 次，均 `workflow_dispatch`：4 failure / 1 cancelled / 1 queued / 0 success。`gh release list --limit 10` 仅 1 个。审计未主动触发、重跑或取消工作流。
 
 ### 15.1 运行证据
+
+[52897639590](https://github.com/zhihengdu/KwikPaste/actions/runs/52897639590) 第一次运行（`e92aa45`）：Windows 双架构开发构建、冒烟、安装包检查通过。Windows x64 Core 480 通过、1 失败、6 忽略，见 CLIP-002。Mac 核心测试、Intel 构建通过，Apple Silicon 构建取消。不要再调度重跑。
 
 逐次 `gh run view` 核对 headSha/jobs/status/conclusion/url；下表时间为 2026 年 UTC 创建→结束，排队标最后更新时间。短 SHA 对应完整 Git 对象见表后。
 
@@ -316,14 +325,11 @@ Mac 隐藏 120 s Footprint ≤28 MiB、深闲置 ≤25 MiB、唤起首帧 P95 �
 
 四次 failure 的 `--log-failed` 为空；进一步查 check-run annotations，Mac 任务多次分配 hosted runner 未成功，部分有容量提示。最近三个 job：`163168486177`、`163168486188`、`163168486324`。属于基础设施阻塞，**无法判断未执行的 macOS 步骤是否会通过**。W2 Windows 日志中 App 213、Core 479 通过（Core 另 5 忽略），规则启停、旧设置、文件否决、纯文本、取消读等通过。该 run 的 artifacts 只有两个 Windows 二进制压缩包，无 `panel-invariants-x86_64-pc-windows-msvc`；不可当作安装包或 WARP 数据。
 
-### 15.2 当前流水线和交付条件
+### 15.2 本地构建与手动交付
 
-| 入口 | 执行顺序及限制 |
-| --- | --- |
-| [native-ci.yml](../.github/workflows/native-ci.yml) | main push/PR 路径过滤或手动；同 ref 可取消前序。Windows x64 检查 vendor、迁移、UI、渠道、四目标依赖、fmt、clippy、测试；手动加合成基准。另有 Mac Intel 测试及四目标 release 编译。`build-windows` 和 `build-macos` 各自驱动本平台冒烟、探针；Windows 构建另驱动实装、覆盖、卸载、便携及 setup 体积（>6.5 MiB 警告，>7 MiB 失败）。仅本文与 AGENTS 的提交不命中路径过滤。 |
-| [native-release.yml](../.github/workflows/native-release.yml) | 监听 `v2.*` / `lite-v2.*` 标签或手动。Fork 要 `lite-v${version}`，手动默认 dry run，发布输入只允许 Fork main。检查 workspace/lock/双语 changelog；正式 Lite 必须 **main 同 SHA 已成功 Native CI**。`production-identity` 四目标编译，`package-native.mjs`、包契约、DMG 签名、Win x64 当前用户/所有用户、系统门槛和便携测试。 |
-| [publish-lite.mjs](../scripts/release/publish-lite.mjs) | `publish-lite` 依赖 prepare/build-windows/build-macos/install-test；复核成功 CI、main 未前进、既有 Tag 未漂移、8 个包名称及大小、生成 `SHA256SUMS.txt`，只建立/填充草稿。公开前需人工下载验包；不覆盖已公开版。**文档提交也会改变 main SHA**，后续应以最终候选 SHA 重新核验。 |
-| 其他入口 | `.github/workflows/` 下 `native-install-over-1x.yml` 是单独验收，在线更新 e2e 已退役；`channel-pointer.yml` / `channel-pointer-v2.yml` 限原仓库。`pr-check.yml`、`release.yml`、`nightly.yml`、`share-test-build.yml`、`announcements.yml` 不作为本次 Lite 成功依据。 |
+- 本次构建 SHA 为 `e92aa45146a2f9aae6f01d94a823f722f04c6986`，目录 `dist/lite-v2.1.5/`。macOS 双架构 DMG、归档、ad-hoc 签名校验通过。Windows 双架构使用独立 CRLF 检出在 Mac 上交叉编译，检查 PE、安装器载荷、便携 ZIP、迁移校验和，不等于实机运行。
+- 草稿 `505062531` 指定 `lite-v2.1.5`，未公开、未创建 Git 标签。8 个包及 `SHA256SUMS.txt` 共 66,163,318 字节，GitHub 摘要及回下载字节比对通过。说明来自 [发布稿](RELEASE_2.1.5.zh-CN.md)。不重复提交草稿，不把后续文档提交当作构建 SHA。
+- 后续按[本地发布步骤](LOCAL_RELEASE.md)在各自系统运行 `build-lite.mjs`，合并包后运行 `publish-lite.mjs`。默认只校验；`--draft --sha` 才上传，不公开、不改已有标签、不覆盖已发布版。仅上游仓库可以运行更新渠道同步。
 
 ### 15.3 唯一公开 Release 的附件
 
@@ -340,7 +346,7 @@ Mac 隐藏 120 s Footprint ≤28 MiB、深闲置 ≤25 MiB、唤起首帧 P95 �
 | Windows 校验 | [SHA256SUMS-Windows.txt](https://github.com/zhihengdu/KwikPaste/releases/download/lite-v2.1.3/SHA256SUMS-Windows.txt) | 394 |
 | macOS 校验 | [SHA256SUMS.txt](https://github.com/zhihengdu/KwikPaste/releases/download/lite-v2.1.3/SHA256SUMS.txt) | 195 |
 
-2.1.3 缺 Intel Mac DMG 和 app 归档。Release 说明称 Windows 未用 Authenticode，未完成 Windows 安装启动测试；Mac 为 ad-hoc、未公证。2.1.5 目标另含 Intel Mac 两包，尚无正式附件或草稿。Fork 无自动更新清单/镜像，需手动升级；旧包校验文件分平台，不能假设只有一份。
+2.1.3 缺 Intel Mac DMG 和 app 归档。Release 说明称 Windows 未用 Authenticode，未完成 Windows 安装启动测试；Mac 为 ad-hoc、未公证。2.1.5 草稿新增 Intel Mac 两包，尚未公开。Fork 无自动更新清单/镜像，需手动升级；旧包校验文件分平台，不能假设只有一份。
 
 ## 16. 后续优化路线图
 
@@ -350,9 +356,9 @@ Mac 隐藏 120 s Footprint ≤28 MiB、深闲置 ≤25 MiB、唤起首帧 P95 �
 
 | 顺序 / ID | 建议操作与预期收益 | 成本、风险、依赖 | 测试及完成条件 |
 | --- | --- | --- | --- |
-| 1 · CI-001 P0 | 按候选 SHA 核对已拆平台的工作流。 | Mac 容量不稳定，只有限重试。 | 四架构全绿，Windows 实装与探针产物有效。 |
-| 3 · WIN-001 P1 + WIN-002 P2 | 已补后端日志，仍需取得 x64 安装、强制软件、模拟无硬件、实际无 GPU 及恢复证据，保障核心设备可用。 | 中至大；依赖 CI、专用 Windows 桌面和设备矩阵；避免破坏硬件模式、焦点和看门狗。 | §13 逐格记录；双架构冒烟、x64 故障注入、空闲 CPU/内存、安装和跨屏按实测填表。 |
-| 5 · RELEASE-001 P1 + CI-002 P2 | 先纠正未发版入口，再按最终候选做签名与安装验收，核实正式包可获取。 | 中；依赖 CI-001 及后续独立发版授权；main 变化会使旧 CI 不再满足发布。 | Mac 两架构 DMG 与 tar、Windows 两架构 setup 与便携，合计 8 包 + sums；安装、升级、下载校验和公开状态逐项核实。 |
+| 1 · CI-001 P0 | 本地验收正式包并复现 CLIP-002。 | 需 Windows 及 Mac 专用桌面。 | 记录各架构安装、启动和探针结果。 |
+| 3 · WIN-001 P1 + WIN-002 P2 | 已补后端日志，仍需取得 x64 安装、强制软件、模拟无硬件、实际无 GPU 及恢复证据，保障核心设备可用。 | 中至大；依赖专用 Windows 桌面和设备矩阵；避免破坏硬件模式、焦点和看门狗。 | §13 逐格记录；双架构冒烟、x64 故障注入、空闲 CPU/内存、安装和跨屏按实测填表。 |
+| 5 · RELEASE-001 P1 | 核对正式身份安装和升级，维护者确认后公开。 | 依赖 CI-001 及人工确认。 | 核实标签保留构建 SHA、9 个附件可下载。 |
 
 ### 16.2 后续有条件处理
 
@@ -374,7 +380,7 @@ Mac 隐藏 120 s Footprint ≤28 MiB、深闲置 ≤25 MiB、唤起首帧 P95 �
 
 ### 16.4 不建议处理
 
-不重做已落地的 ImageIO、列表按需加载、解码许可和规则开关；不全量切 WebP 到 ImageIO（IMG-001），不盲降 SQLite 缓存或定期全库收缩（DB-001），不提升工作集收缩频率制造低读数（PERF-002），不绕过 CI/验签、移动 Tag、重开上游渠道或恢复已裁服务（CI-001、CI-002、BUILD-001）。依据与重评条件见 §14。
+不重做已落地的 ImageIO、列表按需加载、解码许可和规则开关；不全量切 WebP 到 ImageIO（IMG-001），不盲降 SQLite 缓存或定期全库收缩（DB-001），不提升工作集收缩频率制造低读数（PERF-002），不跳过本地验包、移动 Tag、重开上游渠道或恢复已裁服务（CI-001、CI-002、BUILD-001）。依据与重评条件见 §14。
 
 ## 17. 关键源码阅读索引
 
@@ -405,8 +411,9 @@ Mac 隐藏 120 s Footprint ≤28 MiB、深闲置 ≤25 MiB、唤起首帧 P95 �
 | verified | Lite 去服务、规则启停与热更新、文件格式否决、轻量文本、取消调用方不终止写入 | 已提交；W2 Check 的依赖守卫和相应单元测试。`C/clipboard/rules/lite_tests.rs` 包含 `live_update_rejection_restart_and_reset_preserve_history`，`C/runtime.rs` 含 `cancelled_caller_does_not_abort_a_write`。范围限逻辑和测试平台。 |
 | verified | Windows 深闲置 cfg 的 Clippy 修复 | `323fa0a` 及 `40e059d` Windows Check 成功。不是 Mac 堆回收结论。 |
 | verified | ImageIO 降采样、WebP 选路、预览合并、Mac 悬停焦点修正 | `e62dfd2` 代码、§12 格式/正文专项与本地面板回归；只代表相应样本及构建。 |
-| 已实现，待扩大验证 | 唯一闲置任务、关闭订阅释放、WARP 回退及恢复、GitHub-only 打包 | 代码已推送。实际差距见 PERF-001/002/003、WIN-001/002、CI-002，不重复立项。 |
-| 在途 / 阻塞 | 旧 SHA 的 CI queued；目标 2.1.5 还没有通过门禁、安装验收与公开发布 | 先更新 §15；没有证据表明有本地业务代码正在编辑，也没有正在执行的 Native Release。 |
+| 已实现，待扩大验证 | 唯一闲置任务、关闭订阅释放、WARP 回退及恢复 | 实际差距见 PERF-001/002/003、WIN-001/002。 |
+| verified | CI-002 双架构 Mac 归档签名 | `e92aa45` 的两种 DMG 和应用归档均核对版本、架构、严格签名与校验和；未公证。 |
+| 在途 | RELEASE-001、CI-001、CLIP-002 | 草稿附件已核，待 Windows 正式包验证、富文本复测和维护者手动发布。 |
 
 ## 19. 后续 AI 开发注意事项
 
@@ -483,3 +490,4 @@ node scripts/gpui/vendor.mjs gpui-pre-windows --check
 | 2026-12-31 11:37 | `353195f + Core` / Lite 2.1.5 | 修复纯文本尾空白及 CRLF；对照原文和备份重启 | Core 全套通过，程序员规则预算与敏感保护已回归 | Windows 离线探针与实装 |
 | 2026-12-31 11:48 | `45431f0 + 探针` / Lite 2.1.5 | 按平台拆 Native CI 和 Release，增加离线/便携及 WARP 回归 | 本地 Rust、actionlint、探针合成收录、检索粘贴和重启通过 | 等待 Windows runner 和真实无网环境；整理性能证据 |
 | 2026-12-31 11:55 | `8e1fdf7` / Lite 2.1.5 | Mac Info 复测、生产身份打包与验证；更新双语发布说明 | Mac ARM64 包契约通过；锁屏停止额外轮次 | 文档与签名校验改动提交后核相同 SHA CI |
+| 2026-12-31 16:09 | `ab10ada` / Lite 2.1.5 | 本地构建、手动提交替代 Actions | 构建 `e92aa45` 的 9 个附件回下载一致，更新说明 | 未公开；Windows 实装、CLIP-002 待验 |
