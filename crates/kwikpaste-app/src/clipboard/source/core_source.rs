@@ -493,6 +493,10 @@ const SELFTEST_IDENTIFIER: &str = "com.fastthree.kwikpaste.native-dev.selftest";
 
 /// 按 core 的采集流程（`build_item` → `store_item`）存几十条合成记录：文本、各子类型、图片、文件。
 async fn seed(core: &Core, assets: &AssetSet) -> anyhow::Result<()> {
+    core.update_settings(
+        serde_json::json!({"clipboard":{"capture":{"image":true,"keepRichText":true}}}),
+    )
+    .await?;
     let mut payloads = Vec::new();
     for index in 0..24usize {
         let item = synthetic::item(

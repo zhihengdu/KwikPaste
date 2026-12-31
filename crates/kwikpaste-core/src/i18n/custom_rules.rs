@@ -8,8 +8,8 @@ pub fn message(language: Language, error: RuleError) -> &'static str {
             "Lengths must satisfy 1 ≤ min ≤ max ≤ 4096",
         ),
         RuleError::TestLimit => (
-            "测试文本不能超过 256 KiB",
-            "Test text must not exceed 256 KiB",
+            "测试文本不能超过 10 MiB",
+            "Test text must not exceed 10 MiB",
         ),
         RuleError::Priority => (
             "优先级须为 0–65535 的整数",

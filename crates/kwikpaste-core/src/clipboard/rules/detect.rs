@@ -36,6 +36,11 @@ pub enum Detector {
     Camel,
     Kebab,
     Text,
+    Branch,
+    Port,
+    Config,
+    Regex,
+    RelativePath,
 }
 
 /// 数组顺序决定内置默认优先级。键名同时作为配置 ID 的一部分及界面翻译键。
@@ -65,6 +70,12 @@ pub const CATALOG: &[(Detector, &str)] = &[
     (Detector::Snake, "snake"),
     (Detector::Kebab, "kebab"),
     (Detector::Text, "text"),
+    // 追加，避免挪动已发布规则的默认优先级；Text 的排序键仍然最后。
+    (Detector::Branch, "branch"),
+    (Detector::Port, "port"),
+    (Detector::Config, "config"),
+    (Detector::Regex, "regex"),
+    (Detector::RelativePath, "relativePath"),
 ];
 
 impl Detector {
@@ -192,9 +203,97 @@ impl Detector {
                     && bytes.iter().any(u8::is_ascii_alphabetic)
             }
             Self::Base64 => base64_candidate(text),
+            Self::Port => port(text),
+            Self::Branch => branch(text),
+            Self::Config => config(text),
+            Self::Regex => {
+                // 只看组合信号，不编译来自剪贴板的模式。
+                !text.contains(['\r', '\n'])
+                    && (text.starts_with('^') && text.ends_with('$') || text.starts_with("(?"))
+                    && text.contains(['\\', '[', '+', '*', '{', '|'])
+            }
+            Self::RelativePath => {
+                ["./", "../", r".\", r"..\"]
+                    .iter()
+                    .any(|prefix| text.starts_with(prefix) && text.len() > prefix.len())
+                    && !text.contains(['\n', '\r', '\0'])
+            }
             Self::Text => false,
         }
     }
+}
+
+/// 端口可以单独出现，也可以带冒号或本地解析的主机名；不做 DNS 查询。
+fn port(text: &str) -> bool {
+    let (host, number) = text.rsplit_once(':').unwrap_or(("", text));
+    !number.is_empty()
+        && number.len() <= 5
+        && number.bytes().all(|b| b.is_ascii_digit())
+        && number.parse::<u16>().is_ok_and(|n| n > 0)
+        && (host.is_empty()
+            || host == "localhost"
+            || domain(host)
+            || host.parse::<IpAddr>().is_ok()
+            || text.parse::<std::net::SocketAddr>().is_ok())
+}
+
+/// 识别常用分支前缀，避免把普通斜杠路径一概判为分支。
+fn branch(text: &str) -> bool {
+    if matches!(text, "main" | "master" | "develop" | "dev") {
+        return true;
+    }
+    let Some((prefix, rest)) = text.split_once('/') else {
+        return false;
+    };
+    matches!(
+        prefix,
+        "feature"
+            | "feat"
+            | "fix"
+            | "hotfix"
+            | "bugfix"
+            | "release"
+            | "chore"
+            | "origin"
+            | "refactor"
+            | "docs"
+            | "test"
+    ) && !rest.contains("..")
+        && !rest.contains("@{")
+        && !rest.ends_with('.')
+        && !rest.contains(['~', '^', ':', '?', '*', '[', '\\'])
+        && !rest.chars().any(|c| c.is_control() || c.is_whitespace())
+        && rest
+            .split('/')
+            .all(|part| !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock"))
+}
+
+/// 常见 .env / INI / TOML / YAML 赋值；两个键值，或一个明确的大写环境变量。
+fn config(text: &str) -> bool {
+    let mut keys = 0;
+    for line in text.lines().take(128).map(str::trim) {
+        let Some((key, value)) = line.split_once('=').or_else(|| line.split_once(": ")) else {
+            continue;
+        };
+        let key = key.trim();
+        if key.is_empty()
+            || value.trim().is_empty()
+            || !key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        {
+            continue;
+        }
+        keys += 1;
+        if keys >= 2
+            || (key.bytes().any(|b| b.is_ascii_uppercase())
+                && !key.bytes().any(|b| b.is_ascii_lowercase())
+                && line.contains('='))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// ID 按 ASCII 字节全文扫描一次；分隔符必须位于两段非空字母数字之间。

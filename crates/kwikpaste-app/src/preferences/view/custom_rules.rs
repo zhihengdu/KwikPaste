@@ -1,8 +1,8 @@
 //! 自定义文本规则沿用清理规则的列表与编辑弹框；测试文本只保留在当前弹框。
 use super::*;
 use kwikpaste_core::clipboard::rules::{
-    CustomRule, Detector, MAX_CUSTOM_RULES, MatchMode, RuleAction, RuleError, TEMPLATES,
-    effective_rules, test_rule, validate_rules,
+    CaptureResult, CustomRule, Detector, MAX_CUSTOM_RULES, MatchMode, RuleAction, RuleError,
+    RuleMatch, TEMPLATES, effective_rules, test_rule, validate_rules,
 };
 use kwikpaste_ui::{TextArea, TextAreaInput};
 
@@ -492,22 +492,34 @@ impl RuleEditor {
         self.testing = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
-                this.result = Some(result.map(|(matched, winner, collect)| {
-                    let name = winner
+                this.result = Some(result.map(|tested| {
+                    let name = tested
+                        .decision
                         .as_ref()
                         .map(display_name)
                         .unwrap_or_else(|| words("default"));
+                    let status = match tested.status {
+                        RuleMatch::Hit => "hit",
+                        RuleMatch::Miss => "miss",
+                        RuleMatch::Disabled => "disabled",
+                        RuleMatch::OverBudget => "budget",
+                        RuleMatch::ExecutionFailed => "failed",
+                    };
+                    let result = match tested.result {
+                        CaptureResult::Include => "actions.include",
+                        CaptureResult::Ignore => "actions.ignore",
+                        CaptureResult::Protect => "protect",
+                        CaptureResult::Sensitive => "storeSensitive",
+                        CaptureResult::SecretBlocked => "blockSensitive",
+                        CaptureResult::TooLarge => "tooLarge",
+                        CaptureResult::NoText => "noText",
+                    };
                     format!(
-                        "{} · {} · {}: {} · {}",
-                        words("valid"),
-                        words(if matched { "hit" } else { "miss" }),
+                        "{} · {}: {} · {}",
+                        words(status),
                         words("winner"),
                         name,
-                        words(if collect {
-                            "actions.include"
-                        } else {
-                            "actions.ignore"
-                        })
+                        words(result)
                     )
                 }));
                 this.testing = None;

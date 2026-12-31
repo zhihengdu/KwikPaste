@@ -32,7 +32,7 @@ fn copy_in(core: &Core, state: MemoryState) -> Option<String> {
 fn history_preview_storage_only_removes_reachable_excess_when_enabled() {
     use crate::settings::{StorageLimitAction, MIN_STORAGE_LIMIT_MB};
 
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_media();
     let core = fixture.start();
     let id = copy_in(
         &core,
@@ -523,7 +523,7 @@ fn local_captures_auto_group_by_first_enabled_app_match() {
 /// 自动分组仍按截图工具判断。
 #[test]
 fn listed_screenshot_tools_credit_images_to_the_app_under_the_cursor() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_media();
     let core = fixture.start();
     let group = block_on(core.create_group(ClipboardGroupInput {
         name: "Shots".to_owned(),
@@ -707,7 +707,7 @@ fn capture_skips_later_versions_of_excluded_apps() {
 
 #[test]
 fn captured_images_store_the_origin_and_thumbnail_lazily() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_media();
     let core = fixture.start();
 
     let id = copy_in(
@@ -733,7 +733,7 @@ fn captured_images_store_the_origin_and_thumbnail_lazily() {
 /// 随图保存，粘回时一起放上去；删记录时一起删，合计超过图片上限时只存图。
 #[test]
 fn images_keep_the_source_apps_private_formats_for_paste_back() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_media();
     let core = fixture.start();
     let format = |name: &str, data: &[u8]| PrivateFormat {
         name: name.to_owned(),
@@ -801,7 +801,7 @@ fn read_clipboard_now_captures_and_dedups() {
 
 #[test]
 fn copy_and_paste_follow_plain_text_settings_and_reuse() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_media();
     let core = fixture.start();
     let id = copy_in(
         &core,
@@ -936,7 +936,7 @@ fn text_selection_joins_in_list_order_using_full_plain_text() {
 
 #[test]
 fn mixed_selection_is_refused_without_writing() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_media();
     let core = fixture.start();
     let first = copy_in(&core, text("first")).unwrap();
     let image = copy_in(
@@ -962,7 +962,7 @@ fn mixed_selection_is_refused_without_writing() {
 
 #[test]
 fn paste_image_as_file_uses_original_and_suppresses_writeback() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_media();
     let core = fixture.start();
     let png = sample_png(3, 3);
     let image = copy_in(
@@ -1008,7 +1008,7 @@ fn paste_image_as_file_uses_original_and_suppresses_writeback() {
 
 #[test]
 fn fragments_and_word_split_follow_the_record() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_media();
     let core = fixture.start();
     let id = copy_in(&core, text("订单 20260924 已发货")).unwrap();
 
@@ -1244,7 +1244,7 @@ fn notes_marks_and_groups() {
 
 #[test]
 fn deletes_remove_image_files_and_clears_notify() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_media();
     let core = fixture.start();
     let image = copy_in(
         &core,
@@ -1304,7 +1304,7 @@ fn deletes_remove_image_files_and_clears_notify() {
 
 #[test]
 fn link_reveal_and_image_save_targets() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_media();
     let core = fixture.start();
     let url = copy_in(&core, text("www.example.com")).unwrap();
     let image = copy_in(
@@ -1459,7 +1459,7 @@ fn text_edit_rebuilds_content_and_search_without_changing_metadata() {
 
 #[test]
 fn rich_text_edit_drops_formats_and_unchanged_save_is_a_noop() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_media();
     let core = fixture.start();
     for state in [
         MemoryState {
@@ -1585,7 +1585,7 @@ fn text_edits_restore_first_original_and_clear_snapshot() {
 
 #[test]
 fn text_edit_rejects_empty_and_non_text_records() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_media();
     let core = fixture.start();
     let id = copy_in(&core, text("keep me")).unwrap();
     for empty in ["", " \n\t", "\u{3000}"] {
@@ -1673,4 +1673,38 @@ fn text_edit_allows_duplicate_hashes_and_capture_reuses_newest_created() {
     assert_eq!(copy_in(&core, text("first unique")).unwrap(), second);
     assert_eq!(use_count(&core, &first), 1);
     assert_eq!(use_count(&core, &second), 3);
+}
+
+#[test]
+fn rejected_secrets_never_reach_history_or_fts_and_old_records_remain() {
+    let fixture = Fixture::new();
+    let core = fixture.start();
+    let previous = copy_in(&core, text("password=syntheticPrevious")).unwrap();
+    assert!(
+        block_on(core.find_item(&previous))
+            .unwrap()
+            .unwrap()
+            .is_sensitive
+    );
+    block_on(core.update_settings(json!({"clipboard":{"sensitive":{"collectSecrets":false}}})))
+        .unwrap();
+    for input in [
+        "password=syntheticBlocked",
+        "api_key=syntheticBlocked000000000001",
+        "token=syntheticBlocked",
+        "-----BEGIN PRIVATE KEY-----\nsyntheticBlocked\n-----END PRIVATE KEY-----",
+    ] {
+        assert!(copy_in(&core, text(input)).is_none());
+    }
+    let query = crate::db::models::ClipboardItemQuery {
+        keyword: Some("syntheticBlocked".into()),
+        ..Default::default()
+    };
+    assert_eq!(block_on(core.list_items(query)).unwrap().total, 0);
+    assert_eq!(
+        block_on(core.list_items(Default::default())).unwrap().total,
+        1
+    );
+    assert!(block_on(core.find_item(&previous)).unwrap().is_some());
+    block_on(core.shutdown()).unwrap();
 }

@@ -31,7 +31,7 @@ const FOUR_K_COUNT: usize = 6;
 /// 灌 `count` 条记录。生成图片和写盘都在调用方给的后台执行器上做。
 pub async fn seed(core: Core, count: usize) -> anyhow::Result<Seeded> {
     let started = Instant::now();
-    let mut seeded = Seeded {
+    let seeded = Seeded {
         records: 0,
         images: 0,
         four_k: 0,
@@ -41,6 +41,30 @@ pub async fn seed(core: Core, count: usize) -> anyhow::Result<Seeded> {
 
     let text_only = std::env::var_os("KWIKPASTE_PROBE_TEXT_ONLY").is_some_and(|value| value == "1");
     let large = std::env::var_os("KWIKPASTE_PROBE_LARGE").is_some_and(|value| value == "1");
+    if text_only || large {
+        return insert(core, count, text_only, large, started, seeded).await;
+    }
+    // 混合库模拟升级前的图片/富文本历史，随后恢复隔离配置，包含灌库失败路径。
+    let before = core.settings().clipboard.capture;
+    core.update_settings(
+        serde_json::json!({"clipboard":{"capture":{"image":true,"keepRichText":true}}}),
+    )
+    .await?;
+    let result = insert(core.clone(), count, false, false, started, seeded).await;
+    core.update_settings(serde_json::json!({"clipboard":{"capture":before}}))
+        .await?;
+    result
+}
+
+/// 使用自测进程内的 Core 构造并存储合成载荷。
+async fn insert(
+    core: Core,
+    count: usize,
+    text_only: bool,
+    large: bool,
+    started: Instant,
+    mut seeded: Seeded,
+) -> anyhow::Result<Seeded> {
     for index in (0..count).rev() {
         let payload = if large {
             let text = if index % 2 == 0 {

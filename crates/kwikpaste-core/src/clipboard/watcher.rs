@@ -202,7 +202,10 @@ pub(crate) fn capture_change<B: ClipboardBackend>(
     // 和来源应用一样要在读取之前认，读取大图期间窗口可能已经换了。
     let captured = source
         .as_ref()
-        .filter(|src| contains_app(&settings.clipboard.capture.screenshot_app_ids, &src.id))
+        .filter(|src| {
+            settings.clipboard.capture.image
+                && contains_app(&settings.clipboard.capture.screenshot_app_ids, &src.id)
+        })
         .and_then(|src| core.platform().app_at(cursor?, &src.id));
 
     let payload = match read_with_retry(retry_delays, || {

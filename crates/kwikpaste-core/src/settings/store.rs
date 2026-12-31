@@ -269,7 +269,12 @@ fn backup_corrupt_file(path: &Path) -> Result<()> {
 
 /// 生成默认设置，并沿用首次启动的系统语言推导规则。
 fn default_settings_with_system_locale(system_locale: Option<&str>) -> Settings {
+    // 只改新安装和显式恢复默认。反序列化仍用已发布的 Capture::default，兼容缺字段的旧配置和备份。
     let mut settings = Settings::default();
+    let capture = &mut settings.clipboard.capture;
+    capture.image = false;
+    capture.keep_rich_text = false;
+    capture.show_source_icons = false;
     if let Some(tag) = system_locale {
         settings.appearance.language = Language::from_system_locale(tag);
         log::info!(
@@ -553,6 +558,25 @@ mod tests {
             }
         }
         block_on(core.shutdown())?;
+        Ok(())
+    }
+
+    #[test]
+    fn fresh_text_profile_does_not_rewrite_existing_capture_preferences() -> anyhow::Result<()> {
+        let fixture = crate::testing::Fixture::new();
+        let first = fixture.start();
+        let settings = first.settings();
+        let capture = settings.clipboard.capture;
+        assert!(settings.general.low_resource && capture.text);
+        assert!(!capture.image && !capture.keep_rich_text && !capture.show_source_icons);
+        crate::testing::block_on(first.shutdown())?;
+        fixture.write_settings(r#"{"general":{"lowResource":false},"clipboard":{"capture":{"image":true,"text":false,"keepRichText":false}}}"#);
+        let existing = fixture.start();
+        let settings = existing.settings();
+        let capture = settings.clipboard.capture;
+        assert!(!settings.general.low_resource && !capture.text);
+        assert!(capture.image && !capture.keep_rich_text && capture.show_source_icons);
+        crate::testing::block_on(existing.shutdown())?;
         Ok(())
     }
 

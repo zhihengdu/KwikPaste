@@ -46,8 +46,7 @@ static GRADIENT_RE: LazyLock<Regex> = LazyLock::new(|| {
 /// 识别纯文本的子类型。判定顺序：url > email > color > path。
 /// 均不命中返回 `None`（普通文本）。
 ///
-/// 注意：`path` 分支会触碰文件系统（`exists`），且仅认**绝对路径**——
-/// 相对路径的存在性取决于进程 cwd（监听线程下不可控），收紧以避免误判。
+/// 路径只做语法识别；存在性检查可能触发 UNC、映射盘或网络挂载，留到用户主动定位时。
 pub fn detect_text_sub_kind(text: &str) -> Option<ClipboardSubKind> {
     let value = text.trim();
     if value.is_empty() {
@@ -63,7 +62,7 @@ pub fn detect_text_sub_kind(text: &str) -> Option<ClipboardSubKind> {
     if is_css_color_value(value) {
         return Some(ClipboardSubKind::Color);
     }
-    if is_existing_absolute_path(value) {
+    if is_local_path_text(value) {
         return Some(ClipboardSubKind::Path);
     }
     None
@@ -131,9 +130,11 @@ fn is_safe_css_value(value: &str) -> bool {
     depth == 0
 }
 
-fn is_existing_absolute_path(value: &str) -> bool {
-    let path = Path::new(value);
-    path.is_absolute() && path.exists()
+fn is_local_path_text(value: &str) -> bool {
+    !value.starts_with(["//", r"\\"].as_slice().first().copied().unwrap_or("//"))
+        && !value.starts_with(r"\\")
+        && !value.contains(['\r', '\n', '\0'])
+        && Path::new(value).is_absolute()
 }
 
 #[cfg(test)]
@@ -278,7 +279,7 @@ mod tests {
     }
 
     #[test]
-    fn detects_existing_absolute_path_only() {
+    fn paths_are_lexical_and_never_probe_network_shares() {
         let dir = std::env::temp_dir();
         let file = dir.join(format!("kwikpaste-detect-{}.txt", uuid::Uuid::new_v4()));
         std::fs::write(&file, b"x").unwrap();
@@ -287,10 +288,13 @@ mod tests {
             detect_text_sub_kind(file.to_str().unwrap()),
             Some(ClipboardSubKind::Path)
         );
-        // 不存在的绝对路径、相对路径都不判 path。
-        assert_eq!(detect_text_sub_kind("/nope/does/not/exist/xyz"), None);
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(
+            detect_text_sub_kind(file.to_str().unwrap()),
+            Some(ClipboardSubKind::Path)
+        );
+        assert_eq!(detect_text_sub_kind(r"\\host.invalid\share"), None);
+        assert_eq!(detect_text_sub_kind("//host.invalid/share"), None);
         assert_eq!(detect_text_sub_kind("src"), None);
-
-        std::fs::remove_file(&file).ok();
     }
 }

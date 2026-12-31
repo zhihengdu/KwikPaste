@@ -13,7 +13,6 @@ use chrono::Utc;
 
 use super::detect::detect_text_sub_kind;
 use super::payload::{ClipboardPayload, TextPayload};
-use super::secrets::contains_secret;
 use super::storage::ImageStore;
 use crate::db::items::content_hash;
 use crate::db::models::{ClipboardItem, ClipboardKind, ClipboardSubKind, Platform};
@@ -75,7 +74,7 @@ fn text_representation<'a>(
         return None;
     }
     let limit = capture.max_text_bytes();
-    if plain_only {
+    if plain_only || !capture.keep_rich_text {
         return (capture.text && !exceeds_text_limit(plain.len(), limit))
             .then_some((CaptureKind::Text, plain));
     }
@@ -176,18 +175,11 @@ pub fn build_item_with_settings(
             let Some((kind, content)) = text_representation(text, capture, plain_only) else {
                 return Ok(None);
             };
-            if contains_secret(&text.text)
-                || rules.matches(super::rules::RuleAction::Sensitive, &text.text)
-            {
-                if !sensitive.collect_secrets {
-                    return Ok(None);
-                }
-
-                is_sensitive = true;
-            }
-            if rules.matches(super::rules::RuleAction::Ignore, &text.text) {
+            let (decision, _) = rules.capture(&text.text, sensitive.collect_secrets, false);
+            if !decision.collects() {
                 return Ok(None);
             }
+            is_sensitive = decision == super::rules::CaptureResult::Sensitive;
             Some(match kind {
                 CaptureKind::Html => draft_text(&text.text, content, Some(ClipboardSubKind::Html)),
                 CaptureKind::Rtf => draft_text(&text.text, content, Some(ClipboardSubKind::Rtf)),

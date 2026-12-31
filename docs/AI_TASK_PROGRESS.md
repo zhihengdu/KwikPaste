@@ -9,20 +9,20 @@
 |ID|优先级|状态|交付/待做|
 |---|---|---|---|
 |CTX-001|P0|DONE|恢复上下文并建立接力|
-|OFFLINE-001|P0|TESTED|删除生产联网服务、调用、设置/UI，保留安装迁移|
-|OFFLINE-002|P0|TESTED|审计四目标和残留，生产依赖守卫|
-|DEV-001|P1|TODO|新装纯文本、旧值兼容、读取源头验证|
-|DEV-002|P1|TODO|规则矩阵、补缺、敏感保护和提示|
-|RULE-001|P1|TODO|匹配预算、超限决策与测试一致性|
+|OFFLINE-001|P0|COMMITTED|删除生产联网服务、调用、设置/UI，保留安装迁移|
+|OFFLINE-002|P0|COMMITTED|审计四目标和残留，生产依赖守卫|
+|DEV-001|P1|TESTED|新装纯文本、旧值兼容、读取源头验证|
+|DEV-002|P1|TESTED|规则矩阵、补缺、敏感保护和提示|
+|RULE-001|P1|TESTED|匹配预算、超限决策与测试一致性|
 |WIN-002|P1|TODO|实际渲染器与恢复诊断|
 |WIN-001|P1|TODO|软件渲染成本、恢复、焦点与探针|
 |MAC-001|P1|TODO|Info/Debug 下 60/300 秒回收与取消|
-|CLIP-001|P2|TODO|先测纯文本副本再优化|
-|DB-001|P2|TODO|release 1k/10k/50k 搜索与写入|
+|CLIP-001|P2|IN_PROGRESS|先测纯文本副本再优化|
+|DB-001|P2|IN_PROGRESS|release 1k/10k/50k 搜索与写入|
 |PERF-001|P1|TODO|循环窗口、空库、混合库资源|
 |PERF-002|P1|TODO|空闲任务/CPU/唤醒|
 |PERF-003|P2|TODO|隐藏取消及读取范围复核|
-|DATA-001|P0|TODO|合成旧配置/历史/备份恢复回归|
+|DATA-001|P0|TESTED|合成旧配置/历史/备份恢复回归|
 |CI-001|P0|TODO|平台独立冒烟与安装、保留总门禁|
 |OFFLINE-003|P1|TODO|Windows 离线探针及断网实测边界|
 |DOC-001|P1|TODO|上下文、README、双语版本/性能与验收文档|
@@ -38,3 +38,10 @@
 - 10:08 cargo test --locked --workspace 通过。第二次 clippy 有 header 徽标移除后的未用 import/token；一并清 Windows 安装进度窗的无效分支。
 - 10:11 check-forbidden-deps 初次源码扫描误报 KWIKPASTE_UPDATE_GOLDEN（测试夹具），改精确匹配联网端点变量。重跑四目标 normal/build/dev 及调用守卫、migration-parity、release-guards、release-config、UI boundaries、fmt --check、cargo check --locked、clippy --locked --workspace --all-targets -- -D warnings 均通过。旧在线 e2e workflow 和脚本随网络驱动退役，保留签名、交接和安装回归，待加本地安装/便携 CI。OFFLINE-001/002 准备提交；改动限 Cargo、crates、两份 native workflow 及旧 e2e、依赖守卫和本文。按阶段本地提交，合并推送以免同 ref 自动取消。
 - 10:11 首次提交 hook 缺 cargo PATH，未提交；加载 ~/.cargo/env 后重新执行正常 hooks。
+- 10:12 2de0e39 已提交未推送，提交后工作树和索引干净。开始 DEV-001/002、RULE-001、DATA-001。矩阵：已覆盖 Text 中英文、Digits/Mixed/UserId（含短横线订单业务编号）、UUID、Commit、URL/IP、双平台路径、JSON/SQL/Command/Stack/Log、Code；核实 Code 语言样例，补分支/端口/配置/正则及语言缺口。预算需区分禁用/无效/未执行，优先保护。
+- 10:18 DEV-001 新装/重置与旧缺省分离，reader 纯文本早退、watcher 跳过截图归属、混合 seed 显式启用后还原。cargo test --locked -p kwikpaste-core 首轮 30 失败：备份夹具及图片/富文本测试依赖旧默认，显式构造启用媒体的旧配置；保留空白安装独立回归。
+- 10:19 第二轮剩 3 个手动图片/旧版 EcoPaste 备份目标夹具未开启媒体，已补；一次性纯文本粘贴改为只请求 Text。开始 CLIP-001/DB-001：用 release 查看三份实际 String 的容量和指针、搜索/写入分位，未改所有权。
+- 10:21 DEV-001 修订后 cargo test --locked -p kwikpaste-core 通过（含新装、旧配置和备份），继续规则预算。
+- 10:27 DEV-002/RULE-001 IMPLEMENTED：追加 5 项（分支、端口、配置、正则特征、相对路径）；统一 capture 与测试，超限/执行失败时未解决的排除和敏感规则拒收，纯文本模拟上限 10 MiB，原 13 个规则测试通过。release profile_text_buffers 测到 1 KiB/256 KiB/1 MiB/4 MiB 均有三个同容量缓冲，均未复用。补边界与敏感 FTS 回归，复核路径存在性隐式网络风险。
+- 10:31 workspace 测试发现 CoreSource UI 合成库也需显式开启媒体（缺 image record）；clippy 已通过。修复该夹具并复测。
+- 10:33 cargo test --locked --workspace 再跑通过 App 203/Core 471（6 ignored，含新探针）及旧数据/备份契约。补了大文本前等后、UTF-8、长 JSON/日志/单行代码、10 MiB、禁用及无效、优先级、拒收与搜索回归；路径子类型改纯语法，不对任意路径做 exists；富文本内嵌先限临时目录。准备第二提交（app 规则 UI、本地化及自测，core clipboard/settings、夹具与回归）；bench.rs 留下一阶段。

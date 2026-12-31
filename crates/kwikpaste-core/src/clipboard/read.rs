@@ -48,6 +48,16 @@ impl<B: ClipboardBackend> ClipboardReader<B> {
             return Ok(None);
         }
 
+        // 默认文本路径不构造格式优先级向量，也不探测 HTML、RTF 和图像。
+        if !capture.image && !capture.keep_rich_text {
+            if !capture.text {
+                return Ok(None);
+            }
+            return Ok(self
+                .read_text_payload(capture)?
+                .filter(|text| !text.text.trim().is_empty())
+                .map(ClipboardPayload::Text));
+        }
         let mut text_payload: Option<Option<TextPayload>> = None;
         for kind in capture.ordered_kinds() {
             if !capture.is_enabled(kind) {
@@ -151,9 +161,17 @@ impl<B: ClipboardBackend> ClipboardReader<B> {
         if self.backend.has(ClipboardFormat::Files) {
             return Ok(None);
         }
-        Ok(self
-            .read_text_payload(&Capture::default())?
-            .map(ClipboardPayload::Text))
+        if !self.backend.has(ClipboardFormat::Text) {
+            return Ok(None);
+        }
+        let text = self.backend.get_text()?;
+        Ok(
+            (!text.is_empty()).then_some(ClipboardPayload::Text(TextPayload {
+                text,
+                html: None,
+                rtf: None,
+            })),
+        )
     }
 
     /// 读取剪贴板中的文本族表示，包含纯文本、HTML 和 RTF。
@@ -353,6 +371,25 @@ fn temp_image_data_uri(url: &str, temp: &Path) -> Option<String> {
     // Windows 的盘符路径会整个替换掉前面的 `/`。
     let path = Path::new("/").join(url[5..].trim_start_matches('/'));
     if !path.is_absolute() {
+        return None;
+    }
+    // 先按组件排除远程地址、父目录和临时目录外的路径，再做可能访问文件系统的检查。
+    #[cfg(target_os = "windows")]
+    let allowed = {
+        let root = temp.to_string_lossy();
+        path.starts_with(root.strip_prefix(r"\\?\").unwrap_or(&root))
+            && matches!(path.components().next(), Some(std::path::Component::Prefix(p)) if matches!(p.kind(), std::path::Prefix::Disk(_)))
+    };
+    #[cfg(target_os = "macos")]
+    let allowed = path.starts_with(temp)
+        || Path::new("/private")
+            .join(path.strip_prefix("/").ok()?)
+            .starts_with(temp);
+    if !allowed
+        || path
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
+    {
         return None;
     }
     let path = std::fs::canonicalize(path).ok()?;

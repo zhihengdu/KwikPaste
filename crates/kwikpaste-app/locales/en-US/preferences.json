@@ -104,13 +104,17 @@
       "snippet": "Quick snippet"
     },
     "add": "Add rule",
+    "blockSensitive": "Skipped: sensitive",
+    "budget": "Over budget, not run",
     "builtin": "Built-in",
     "builtins": {
       "base64": "Possible Base64",
+      "branch": "Git branch",
       "camel": "camelCase",
       "code": "Code",
       "command": "Command line",
       "commit": "Git commit hash",
+      "config": "Configuration",
       "dateTime": "Date and time",
       "digits": "Digits",
       "domain": "Domain",
@@ -123,6 +127,9 @@
       "macPath": "macOS path",
       "markdown": "Markdown",
       "mixed": "Alphanumeric ID",
+      "port": "Port / host:port",
+      "regex": "Regex-like text",
+      "relativePath": "Relative path",
       "snake": "snake_case",
       "sql": "SQL",
       "stack": "Stack trace",
@@ -140,8 +147,10 @@
     "delete": "Delete",
     "description": "Description",
     "digit": "Digit required",
+    "disabled": "Disabled, not run",
     "edit": "Edit rule",
     "enabled": "Enabled",
+    "failed": "Evaluation failed",
     "fromTemplate": "Add from template",
     "hit": "Matched",
     "letter": "Letter required",
@@ -159,11 +168,14 @@
       "suffix": "Suffix"
     },
     "name": "Name",
-    "order": "Lower numbers win. The first match decides inclusion. Plain text is last. Sensitive protection and snippets apply independently.",
+    "noText": "Blank or text capture disabled",
+    "order": "Lower numbers win. The first match decides inclusion. Plain text is last. Sensitive protection and snippets apply independently. Structured checks: 256 KiB; new regex: 1 MiB. Unresolved ignore or sensitive checks block capture. Tests simulate plain text.",
     "pattern": "Expression",
     "priority": "Priority",
+    "protect": "Skipped: unresolved ignore or sensitive rule",
     "reset": "Reset",
     "run": "Test",
+    "storeSensitive": "Sensitive, saved locally",
     "templates": {
       "identity": "Mainland ID number",
       "ipv4": "IPv4 address",
@@ -173,6 +185,7 @@
       "tracking": "CN tracking number"
     },
     "test": "Test text",
+    "tooLarge": "Skipped: capture size limit",
     "valid": "Valid",
     "winner": "Decision rule"
   },
@@ -1068,7 +1081,7 @@
       },
       "sensitive": {
         "collectSecrets": {
-          "description": "Choose whether high-confidence keys, tokens, and similar secrets are saved to history.",
+          "description": "Detected secrets are stored in local history and the search index by default. Masking changes display only. Turn off to skip new secrets, not to erase existing records.",
           "title": "Save Sensitive Content"
         },
         "redactSecrets": {

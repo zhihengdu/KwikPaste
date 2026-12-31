@@ -268,19 +268,64 @@ struct Entry {
     rule: CustomRule,
     pattern: Arc<RulePattern>,
 }
+/// 单条测试结果；配置错误由 RuleError 单独返回，未执行不算未命中。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuleMatch {
+    Hit,
+    Miss,
+    Disabled,
+    OverBudget,
+    ExecutionFailed,
+}
+
+/// 纯文本收录结论。Protect 表示无法排除风险，并非已识别到敏感值。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptureResult {
+    Include,
+    Sensitive,
+    Ignore,
+    Protect,
+    SecretBlocked,
+    TooLarge,
+    NoText,
+}
+
+impl CaptureResult {
+    pub fn collects(self) -> bool {
+        matches!(self, Self::Include | Self::Sensitive)
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct RuleTest {
+    pub status: RuleMatch,
+    pub decision: Option<CustomRule>,
+    pub result: CaptureResult,
+}
+
 impl Entry {
-    /// 不截断后伪装全文匹配。已发布规则和敏感保护按原收录大小上限处理。
+    /// 不截前缀；旧版线性正则仍按原设置扫描，旧回溯模式另受输入和原步数上限保护。
     fn within_budget(&self, text: &str) -> bool {
-        self.rule.mode != MatchMode::Regex
-            || self.rule.action == RuleAction::Sensitive
-            || text.len() <= REGEX_INPUT_LIMIT
+        match self.pattern.as_ref() {
+            RulePattern::Detector(kind) => {
+                *kind == Detector::Text || text.len() <= detect::STRUCTURED_LIMIT
+            }
+            RulePattern::Fancy(_) => text.len() <= REGEX_INPUT_LIMIT,
+            RulePattern::Plain(_) if self.rule.mode == MatchMode::Regex => {
+                text.len() <= REGEX_INPUT_LIMIT
+            }
+            _ => true,
+        }
     }
     fn matches(&self, text: &str) -> bool {
+        self.evaluate(text) == RuleMatch::Hit
+    }
+    fn evaluate(&self, text: &str) -> RuleMatch {
         if !self.within_budget(text) {
-            return false;
+            return RuleMatch::OverBudget;
         }
         let p = self.rule.pattern.as_str();
-        match self.pattern.as_ref() {
+        let matched = match self.pattern.as_ref() {
             RulePattern::Detector(d) => d.matches(text, &self.rule),
             RulePattern::Literal => match self.rule.mode {
                 MatchMode::Exact => text == p,
@@ -289,7 +334,15 @@ impl Entry {
                 MatchMode::Contains => text.contains(p),
                 _ => false,
             },
-            regex => regex.regex_match(text).unwrap_or(false),
+            regex => match regex.regex_match(text) {
+                Some(value) => value,
+                None => return RuleMatch::ExecutionFailed,
+            },
+        };
+        if matched {
+            RuleMatch::Hit
+        } else {
+            RuleMatch::Miss
         }
     }
     fn ranges<'a>(&'a self, text: &'a str) -> Box<dyn Iterator<Item = Range<usize>> + 'a> {
@@ -396,25 +449,82 @@ impl CompiledRules {
             exclusion_end,
         })
     }
-    /// 仅收录与排除竞争。片段和敏感标记保持各自独立的语义。
-    pub fn decision(&self, text: &str) -> Option<&CustomRule> {
-        Self::first_decision(&self.entries, text)
+    /// 仅首条有效 Include/Ignore 决定排除。无法判断的 Include 不授权跳过后续排除。
+    fn first_decision<'a>(
+        entries: &'a [Entry],
+        text: &str,
+    ) -> Result<Option<&'a CustomRule>, &'a CustomRule> {
+        for entry in entries {
+            let action = entry.rule.action;
+            if !matches!(action, RuleAction::Include | RuleAction::Ignore) {
+                continue;
+            }
+            match entry.evaluate(text) {
+                RuleMatch::Hit => return Ok(Some(&entry.rule)),
+                RuleMatch::OverBudget | RuleMatch::ExecutionFailed
+                    if action == RuleAction::Ignore =>
+                {
+                    return Err(&entry.rule)
+                }
+                _ => {}
+            }
+        }
+        Ok(None)
     }
-    fn first_decision<'a>(entries: &'a [Entry], text: &str) -> Option<&'a CustomRule> {
-        entries
+
+    /// 入库和测试共用同一套保护。实际收录不需要查询最后一条 Ignore 之后的分类标签。
+    pub(super) fn capture(
+        &self,
+        text: &str,
+        collect_secrets: bool,
+        explain: bool,
+    ) -> (CaptureResult, Option<&CustomRule>) {
+        let entries = if explain {
+            &self.entries[..]
+        } else {
+            &self.entries[..self.exclusion_end]
+        };
+        let winner = match Self::first_decision(entries, text) {
+            Ok(winner) => winner,
+            Err(rule) => return (CaptureResult::Protect, Some(rule)),
+        };
+        if winner.is_some_and(|r| r.action == RuleAction::Ignore) {
+            return (CaptureResult::Ignore, winner);
+        }
+        let mut sensitive = super::contains_secret(text);
+        for entry in self
+            .entries
             .iter()
-            .find(|e| {
-                matches!(e.rule.action, RuleAction::Include | RuleAction::Ignore) && e.matches(text)
-            })
-            .map(|e| &e.rule)
+            .filter(|e| e.rule.action == RuleAction::Sensitive)
+        {
+            match entry.evaluate(text) {
+                RuleMatch::Hit => {
+                    sensitive = true;
+                }
+                RuleMatch::OverBudget | RuleMatch::ExecutionFailed => {
+                    return (CaptureResult::Protect, Some(&entry.rule))
+                }
+                _ => {}
+            }
+        }
+        let result = if !sensitive {
+            CaptureResult::Include
+        } else if collect_secrets {
+            CaptureResult::Sensitive
+        } else {
+            CaptureResult::SecretBlocked
+        };
+        (result, winner)
     }
-    /// 入库决策遵循首条命中；保护和快捷信息只在对应动作集合内匹配。
+
+    /// 仅返回实际命中；收录决策必须使用 capture，不能把未执行当成放行。
+    pub fn decision(&self, text: &str) -> Option<&CustomRule> {
+        Self::first_decision(&self.entries, text).ok().flatten()
+    }
     pub fn matches(&self, action: RuleAction, text: &str) -> bool {
         if action == RuleAction::Ignore {
-            // 最后一条排除规则之后的收录规则不可能改变入库结果。默认配置不跑结构识别。
-            return self.exclusion_end != 0
-                && Self::first_decision(&self.entries[..self.exclusion_end], text)
-                    .is_some_and(|rule| rule.action == action);
+            return Self::first_decision(&self.entries[..self.exclusion_end], text)
+                .is_ok_and(|rule| rule.is_some_and(|r| r.action == action));
         }
         if action == RuleAction::Include {
             return self
@@ -446,8 +556,8 @@ pub fn test_rule(
     clipboard: &Clipboard,
     rule: &CustomRule,
     text: &str,
-) -> Result<(bool, Option<CustomRule>, bool), RuleError> {
-    if text.len() > detect::STRUCTURED_LIMIT {
+) -> Result<RuleTest, RuleError> {
+    if text.len() > 10 * 1024 * 1024 {
         return Err(RuleError::TestLimit);
     }
     let mut next = clipboard.clone();
@@ -458,22 +568,29 @@ pub fn test_rule(
     }
     next.rule_cache = RuleCache::prepare(&next, Some(clipboard))?;
     let engine = next.compiled_rules();
-    let matched = engine
+    let status = engine
         .entries
         .iter()
-        .any(|e| e.rule.id == rule.id && e.matches(text));
-    let hit = engine.decision(text);
-    let collect = next.capture.text
-        && !text.trim().is_empty()
-        && next
-            .capture
-            .max_text_bytes()
-            .is_none_or(|max| text.len() as u64 <= max)
-        && !hit.is_some_and(|r| r.action == RuleAction::Ignore)
-        && (next.sensitive.collect_secrets
-            || !(super::contains_secret(text) || engine.matches(RuleAction::Sensitive, text)));
-    Ok((matched, hit.cloned(), collect))
+        .find(|e| e.rule.id == rule.id)
+        .map_or(RuleMatch::Disabled, |entry| entry.evaluate(text));
+    let (result, decision) = if !next.capture.text || text.trim().is_empty() {
+        (CaptureResult::NoText, None)
+    } else if next
+        .capture
+        .max_text_bytes()
+        .is_some_and(|max| text.len() as u64 > max)
+    {
+        (CaptureResult::TooLarge, None)
+    } else {
+        engine.capture(text, next.sensitive.collect_secrets, true)
+    };
+    Ok(RuleTest {
+        status,
+        decision: decision.cloned(),
+        result,
+    })
 }
+
 /// ASCII 词边界可紧贴中文；身份证模板校验日期格式及 X 末位，不计算加权校验和。
 pub const TEMPLATES: [(&str, RuleAction, &str); 5] = [
     (

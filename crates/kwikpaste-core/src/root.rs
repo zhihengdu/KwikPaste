@@ -748,7 +748,7 @@ mod tests {
     #[test]
     fn facade_works_without_a_tokio_context() {
         assert!(Handle::try_current().is_err());
-        let fixture = Fixture::new();
+        let fixture = Fixture::with_media();
         let core = fixture.start();
 
         let settings =

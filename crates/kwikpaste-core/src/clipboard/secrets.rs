@@ -23,6 +23,11 @@ pub fn secret_spans(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
     .into_iter()
     .flat_map(move |regex| regex.find_iter(text).map(|found| found.range()))
     .chain(
+        password_assignment()
+            .captures_iter(text)
+            .filter_map(|captures| captures.get(1).map(|value| value.range())),
+    )
+    .chain(
         labeled_secret()
             .captures_iter(text)
             .filter_map(|captures| captures.get(1).map(|value| value.range())),
@@ -122,6 +127,12 @@ fn jwt() -> &'static Regex {
         Regex::new(r"(?-u:\b)eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?-u:\b)")
             .expect("valid regex")
     })
+}
+
+/// 独立密码赋值或 JSON 字段；避免把普通句子里的 password 一词当作凭据。
+fn password_assignment() -> &'static Regex {
+    static PASSWORD: OnceLock<Regex> = OnceLock::new();
+    PASSWORD.get_or_init(|| Regex::new(r#"(?im)(?:^|[{,;])\s*["']?(?:password|passwd|pwd|token)["']?\s*[:=]\s*["']?([^\s"',;}{]{8,})"#).expect("valid assignment pattern"))
 }
 
 /// 识别带明确字段名的 secret 赋值，第 1 组是值。字段名与分隔符之间允许一个可选的闭合引号，

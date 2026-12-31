@@ -156,6 +156,13 @@ impl Fixture {
         }
     }
 
+    /// 模拟已有用户明确开启图片和富文本的配置，不依赖新安装的默认开关。
+    pub fn with_media() -> Self {
+        let fixture = Self::new();
+        fixture.write_settings(r#"{"clipboard":{"capture":{"image":true,"keepRichText":true}}}"#);
+        fixture
+    }
+
     pub fn root(&self) -> &Path {
         self.temp.path()
     }

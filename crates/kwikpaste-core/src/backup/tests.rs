@@ -74,7 +74,7 @@ fn ecopaste_old_backup_always_merges_history() {
     );
 
     for strategy in [BackupImportStrategy::Merge, BackupImportStrategy::Overwrite] {
-        let fixture = Fixture::new();
+        let fixture = Fixture::with_media();
         let core = fixture.start();
         let local_id = store(&core, text("local history"));
         let local_before = block_on(core.find_item(&local_id)).unwrap().unwrap();
@@ -567,7 +567,7 @@ struct Source {
 }
 
 fn source() -> Source {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_media();
     let core = fixture.start();
     block_on(core.update_settings(json!({"appearance": {"theme": "dark"}}))).unwrap();
     let favorite = store(&core, text("shared text"));
@@ -802,7 +802,7 @@ fn encrypted_export_overwrites_another_instance() {
     let bytes = fs::read(&backup).unwrap();
     assert!(bytes.starts_with(MAGIC));
 
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_media();
     let core = fixture.start();
     store(&core, text("replaced by the backup"));
     let local_image = store(&core, image(20));
@@ -1367,7 +1367,7 @@ fn overwrite_with_unreadable_settings_changes_nothing() {
 fn overwrite_settings_write_failure_restores_database_and_resources() {
     let source = source();
     let backup = export(&source, BackupExportMode::Plain, None);
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_media();
     let core = fixture.start();
     let image_id = store(&core, image(20));
     let image_file = block_on(core.find_item(&image_id))

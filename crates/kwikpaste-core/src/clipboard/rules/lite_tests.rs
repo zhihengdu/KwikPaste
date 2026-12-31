@@ -88,6 +88,11 @@ fn catalog_is_unique_and_individual_detectors_match() {
         (Snake, "http_server"),
         (Camel, "getUserName"),
         (Kebab, "http-server"),
+        (Branch, "feature/AB-123"),
+        (Config, "PORT=8080"),
+        (RelativePath, "../app/main.rs"),
+        (Port, "localhost:8080"),
+        (Regex, r"^ID-\d+$"),
         (Text, "第一行\nEnglish 🦀"),
     ];
     let rules = effective_rules(&[]);
@@ -127,6 +132,7 @@ fn code_needs_correlated_syntax_not_isolated_punctuation() {
     let r = builtin(Detector::Code);
     for s in [
         "const f = (x) => x+1;",
+        "export const View = () => <div>{name}</div>;",
         "let name: string = 'a';",
         "<template><p>{{ value }}</p></template>",
         "<div>test</div>",
@@ -233,8 +239,8 @@ fn literals_are_not_regexes_and_do_not_clip_unicode() {
     let text = "a".repeat(REGEX_INPUT_LIMIT + 1);
     assert!(!CompiledRules::new(std::slice::from_ref(&r)).matches(RuleAction::Ignore, &text));
     assert_eq!(
-        test_rule(&Clipboard::default(), &r, &text),
-        Err(RuleError::TestLimit)
+        test_rule(&Clipboard::default(), &r, &text).unwrap().status,
+        RuleMatch::OverBudget
     );
     assert!(!Detector::Letters.matches(&text, &builtin(Detector::Letters)));
     assert_eq!(
@@ -270,10 +276,14 @@ fn first_hit_is_stable_and_exclusions_short_circuit_only_after_last_ignore() {
     settings.sensitive.collect_secrets = false;
     let mut sensitive = rule("AB-12", RuleAction::Sensitive);
     sensitive.id = "secret".into();
-    let (hit, winner, collect) = test_rule(&settings, &sensitive, "AB-12").unwrap();
-    assert!(hit && !collect);
-    assert_eq!(winner, Some(allow));
-    assert!(!test_rule(&settings, &sensitive, "").unwrap().2);
+    let tested = test_rule(&settings, &sensitive, "AB-12").unwrap();
+    assert_eq!(tested.status, RuleMatch::Hit);
+    assert_eq!(tested.result, CaptureResult::SecretBlocked);
+    assert_eq!(tested.decision, Some(allow));
+    assert!(!test_rule(&settings, &sensitive, "")
+        .unwrap()
+        .result
+        .collects());
 }
 
 #[test]
@@ -315,11 +325,10 @@ fn live_update_rejection_restart_and_reset_preserve_history() -> anyhow::Result<
     let mut r = builtin(Detector::UserId);
     r.action = RuleAction::Ignore;
     let patch = |r: &CustomRule| json!({"clipboard":{"customRules":[r]}});
-    assert!(
-        !test_rule(&core.settings().clipboard, &r, "AB-12")
-            .unwrap()
-            .2
-    );
+    assert!(!test_rule(&core.settings().clipboard, &r, "AB-12")
+        .unwrap()
+        .result
+        .collects());
     assert_eq!(block_on(core.list_items(Default::default()))?.total, 0);
     r.enabled = false;
     block_on(core.update_settings(patch(&r)))?;
@@ -374,4 +383,120 @@ fn profile_lite_rules() {
         }
         eprintln!("rules={count} (compile_us, miss_ns)={samples:?}");
     }
+}
+
+/// UTF-8 按字节构造阈值两侧的合法 JSON、代码或日志，不截断多字节字符。
+fn sized(prefix: &str, suffix: &str, bytes: usize) -> String {
+    format!(
+        "{prefix}{}{suffix}",
+        "x".repeat(bytes - prefix.len() - suffix.len())
+    )
+}
+
+#[test]
+fn rule_test_and_real_ingest_agree_at_all_budgets() -> anyhow::Result<()> {
+    let fixture = Fixture::new();
+    let core = fixture.start();
+    let plain = |s: String| {
+        ClipboardPayload::Text(TextPayload {
+            text: s,
+            html: None,
+            rtf: None,
+        })
+    };
+    for (threshold, mut r, start, end) in [
+        (
+            detect::STRUCTURED_LIMIT,
+            builtin(Detector::Json),
+            r#"{"中文":""#,
+            r#""}"#,
+        ),
+        (
+            REGEX_INPUT_LIMIT,
+            rule("END$", RuleAction::Ignore),
+            "const 中文 = ",
+            "; // END",
+        ),
+    ] {
+        for action in [RuleAction::Ignore, RuleAction::Sensitive] {
+            r.action = action;
+            for enabled in [true, false] {
+                r.enabled = enabled;
+                block_on(core.update_settings(
+                    json!({"clipboard":{"customRules":[r],"sensitive":{"collectSecrets":true}}}),
+                ))?;
+                for bytes in [threshold - 1, threshold, threshold + 1] {
+                    let text = sized(start, end, bytes);
+                    let tested = test_rule(&core.settings().clipboard, &r, &text).unwrap();
+                    let item = core.build_item(&plain(text))?;
+                    assert_eq!(tested.result.collects(), item.is_some());
+                    if !enabled {
+                        assert_eq!(tested.status, RuleMatch::Disabled);
+                        assert_eq!(tested.result, CaptureResult::Include);
+                    } else if bytes > threshold {
+                        assert_eq!(tested.status, RuleMatch::OverBudget);
+                        assert_eq!(tested.result, CaptureResult::Protect);
+                    } else {
+                        assert_eq!(tested.status, RuleMatch::Hit);
+                        assert_eq!(
+                            item.is_some_and(|i| i.is_sensitive),
+                            action == RuleAction::Sensitive
+                        );
+                    }
+                }
+            }
+        }
+    }
+    let rule = builtin(Detector::Log);
+    let limit = 4 * REGEX_INPUT_LIMIT;
+    for size in [limit - 1, limit, limit + 1, 10 * REGEX_INPUT_LIMIT] {
+        let text = sized("[INFO] 🦀\n[ERROR] ", "\r\n", size);
+        let tested = test_rule(&core.settings().clipboard, &rule, &text).unwrap();
+        assert_eq!(tested.status, RuleMatch::OverBudget);
+        assert_eq!(tested.result.collects(), size <= limit);
+        assert_eq!(
+            core.build_item(&plain(text.clone()))?
+                .map(|item| item.content),
+            (size <= limit).then_some(text)
+        );
+    }
+    assert_eq!(
+        test_rule(
+            &Clipboard::default(),
+            &rule,
+            &"x".repeat(10 * REGEX_INPUT_LIMIT + 1)
+        ),
+        Err(RuleError::TestLimit)
+    );
+    block_on(core.shutdown())?;
+    Ok(())
+}
+
+#[test]
+fn unresolved_exclusion_does_not_override_an_earlier_explicit_include() {
+    let mut allow = rule("prefix", RuleAction::Include);
+    allow.mode = MatchMode::Prefix;
+    allow.priority = 1;
+    let mut deny = rule("suffix", RuleAction::Ignore);
+    deny.id = "deny".into();
+    let cfg = Clipboard {
+        custom_rules: vec![allow],
+        ..Default::default()
+    };
+    let s = sized("prefix", "suffix", REGEX_INPUT_LIMIT + 1);
+    let tested = test_rule(&cfg, &deny, &s).unwrap();
+    assert_eq!(tested.status, RuleMatch::OverBudget);
+    assert_eq!(tested.result, CaptureResult::Include);
+    deny.action = RuleAction::Sensitive;
+    assert_eq!(
+        test_rule(&cfg, &deny, &s).unwrap().result,
+        CaptureResult::Protect
+    );
+    deny.pattern = "[".into();
+    assert_eq!(test_rule(&cfg, &deny, &s), Err(RuleError::Invalid));
+    deny.enabled = false;
+    assert_eq!(
+        test_rule(&cfg, &deny, &s).unwrap().status,
+        RuleMatch::Disabled
+    );
 }

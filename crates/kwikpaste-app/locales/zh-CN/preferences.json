@@ -103,13 +103,17 @@
       "snippet": "快捷信息"
     },
     "add": "添加规则",
+    "blockSensitive": "敏感，不收录",
+    "budget": "超出预算，未执行",
     "builtin": "内置",
     "builtins": {
       "base64": "Base64 候选",
+      "branch": "Git 分支名",
       "camel": "驼峰命名",
       "code": "通用代码",
       "command": "命令行指令",
       "commit": "Git 提交哈希",
+      "config": "配置文本",
       "dateTime": "日期与时间",
       "digits": "纯数字",
       "domain": "域名",
@@ -122,6 +126,9 @@
       "macPath": "macOS 路径",
       "markdown": "Markdown",
       "mixed": "字母数字混合编号",
+      "port": "端口 / 主机端口",
+      "regex": "正则表达式特征",
+      "relativePath": "相对路径",
       "snake": "下划线命名",
       "sql": "SQL",
       "stack": "错误堆栈",
@@ -139,8 +146,10 @@
     "delete": "删除",
     "description": "说明",
     "digit": "必须有数字",
+    "disabled": "已禁用，未执行",
     "edit": "编辑规则",
     "enabled": "启用",
+    "failed": "匹配执行失败",
     "fromTemplate": "从模板添加",
     "hit": "本条命中",
     "letter": "必须有字母",
@@ -158,11 +167,14 @@
       "suffix": "后缀"
     },
     "name": "名称",
-    "order": "数字越小越优先，首条命中决定收录或排除。普通文本始终兜底；敏感保护和快捷信息独立生效。",
+    "noText": "空白或文本收录关闭",
+    "order": "数字越小越优先，首条命中决定收录或排除。普通文本始终兜底；敏感保护和快捷信息独立生效。 结构识别限 256 KiB，新正则限 1 MiB。排除或敏感规则超限时不收录；测试模拟纯文本。",
     "pattern": "匹配表达式",
     "priority": "优先级",
+    "protect": "排除或敏感规则无法完成，不收录",
     "reset": "恢复默认",
     "run": "测试",
+    "storeSensitive": "敏感，保存到本地",
     "templates": {
       "identity": "身份证号",
       "ipv4": "IPv4 地址",
@@ -172,6 +184,7 @@
       "tracking": "快递单号"
     },
     "test": "测试文本",
+    "tooLarge": "超出收录大小，不收录",
     "valid": "表达式有效",
     "winner": "决策规则"
   },
@@ -1054,7 +1067,7 @@
       },
       "sensitive": {
         "collectSecrets": {
-          "description": "检测到高置信度密钥、Token 等内容时，是否保存到历史记录。",
+          "description": "默认将识别出的密钥、令牌等原文存入本地历史和搜索索引。遮罩仅影响显示。关闭后不再收录新识别的敏感内容，不删除旧记录。",
           "title": "收录敏感内容"
         },
         "redactSecrets": {

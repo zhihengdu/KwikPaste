@@ -52,7 +52,7 @@ fn geometry() -> WindowGeometry {
 
 #[test]
 fn change_and_reset_storage_location_move_data_and_rebase_every_store() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_media();
     let core = fixture.start();
     let default_dir = fixture.paths.default_data_dir();
     let sync_identity = fixture.paths.sync_dir().join("identity.json");
@@ -150,7 +150,7 @@ fn change_and_reset_storage_location_move_data_and_rebase_every_store() {
 #[test]
 fn image_publication_blocks_storage_mutations_until_capture_is_persisted() {
     for operation in 0..7 {
-        let fixture = Fixture::new();
+        let fixture = Fixture::with_media();
         let core = fixture.start();
         let reader =
             crate::clipboard::ClipboardReader::with_backend(MemoryClipboard::with_state(image()));
@@ -361,7 +361,7 @@ fn portable_storage_cannot_be_moved() {
 
 #[test]
 fn storage_overview_counts_reclaimable_cache_and_history() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_media();
     let core = fixture.start();
     store(&core, text("overview text"));
     store(&core, image());
