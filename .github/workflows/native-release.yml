@@ -416,7 +416,8 @@ jobs:
         if: needs.prepare.outputs.github_only == 'true'
         shell: bash
         env:
-          CI: ${{ runner.os == 'macOS' && 'false' || 'true' }}
+          # Lite 不依赖交互式 Finder 排列图标；无桌面时 AppleScript 会超时。
+          CI: "true"
           APPLE_SIGNING_IDENTITY: "-"
         run: node scripts/release/package-native.mjs --target ${{ matrix.target }} --out dist --features production-identity --no-sign
 
@@ -444,15 +445,26 @@ jobs:
           dmg="$(ls dist/*.dmg)"
           hdiutil imageinfo "${dmg}" | tee dmg-info.txt | grep -E '^Format: '
           grep -qx 'Format: UDZO' dmg-info.txt
+          hdiutil verify "${dmg}"
 
           app="target/${{ matrix.target }}/release/bundle/macos/KwikPaste.app"
           codesign --verify --strict --deep "${app}"
-          codesign -dv --verbose=2 "${app}" 2>&1
-          requirement="$(codesign -d -r- "${app}" 2>&1 | grep '^designated => ')"
-          echo "${requirement}"
-          if [[ "${GITHUB_ONLY}" != "true" && "${requirement}" != *'identifier "com.fastthree.kwikpaste" and certificate '* ]]; then
-            echo "::error::The designated requirement is not identifier + certificate; Accessibility grants would not survive updates."
-            exit 1
+          signature="$(codesign -dv --verbose=2 "${app}" 2>&1)"
+          echo "${signature}"
+          # ad-hoc 的隐式指定要求以 “# designated => cdhash …” 输出，不能套用证书签名的 grep。
+          if [[ "${GITHUB_ONLY}" == "true" ]]; then
+            grep -qx 'Signature=adhoc' <<<"${signature}"
+            verify="$(mktemp -d)"
+            tar -xzf dist/*.app.tar.gz -C "${verify}"
+            codesign --verify --strict --deep "${verify}/KwikPaste.app"
+            cmp "${app}/Contents/MacOS/KwikPaste" "${verify}/KwikPaste.app/Contents/MacOS/KwikPaste"
+          else
+            requirement="$(codesign -d -r- "${app}" 2>&1 | grep '^designated => ')"
+            echo "${requirement}"
+            if [[ "${requirement}" != *'identifier "com.fastthree.kwikpaste" and certificate '* ]]; then
+              echo "::error::The designated requirement is not identifier + certificate; Accessibility grants would not survive updates."
+              exit 1
+            fi
           fi
 
       # 实装测试用：测试身份的安装包和系统版本闸门的负向测试包（只在 Windows x64 上做）。

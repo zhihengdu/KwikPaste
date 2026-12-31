@@ -479,3 +479,4 @@ node scripts/gpui/vendor.mjs gpui-pre-windows --check
 | 2026-12-31 11:35 | `353195f` / Lite 2.1.5 | 恢复并推送 4 个已验证提交，复查离线守卫 | 生产运行图清理通过；旧 CI 不覆盖新 SHA | 完成 CI-001、OFFLINE-003 和性能复测 |
 | 2026-12-31 11:37 | `353195f + Core` / Lite 2.1.5 | 修复纯文本尾空白及 CRLF；对照原文和备份重启 | Core 全套通过，程序员规则预算与敏感保护已回归 | Windows 离线探针与实装 |
 | 2026-12-31 11:48 | `45431f0 + 探针` / Lite 2.1.5 | 按平台拆 Native CI 和 Release，增加离线/便携及 WARP 回归 | 本地 Rust、actionlint、探针合成收录、检索粘贴和重启通过 | 等待 Windows runner 和真实无网环境；整理性能证据 |
+| 2026-12-31 11:55 | `8e1fdf7` / Lite 2.1.5 | Mac Info 复测、生产身份打包与验证；更新双语发布说明 | Mac ARM64 包契约通过；锁屏停止额外轮次 | 文档与签名校验改动提交后核相同 SHA CI |

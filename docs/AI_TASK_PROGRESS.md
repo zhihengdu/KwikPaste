@@ -16,17 +16,17 @@
 |RULE-001|P1|DONE|匹配预算、超限决策与测试一致性|
 |WIN-002|P1|COMMITTED|实际渲染器与恢复诊断|
 |WIN-001|P1|COMMITTED|软件渲染成本、恢复、焦点与探针|
-|MAC-001|P1|COMMITTED|Info/Debug 下 60/300 秒回收与取消|
+|MAC-001|P1|DONE|Info/Debug 下 60/300 秒回收与取消|
 |CLIP-001|P2|DONE|先测纯文本副本再优化|
 |DB-001|P2|DONE|release 1k/10k/50k 搜索与写入|
-|PERF-001|P1|IN_PROGRESS|循环窗口、空库、混合库资源|
-|PERF-002|P1|IN_PROGRESS|空闲任务/CPU/唤醒|
-|PERF-003|P2|IN_PROGRESS|隐藏取消及读取范围复核|
+|PERF-001|P1|PARTIAL|循环窗口、空库、混合库资源|
+|PERF-002|P1|PARTIAL|空闲任务/CPU/唤醒|
+|PERF-003|P2|PARTIAL|隐藏取消及读取范围复核|
 |DATA-001|P0|DONE|合成旧配置/历史/备份恢复回归|
 |CI-001|P0|IN_PROGRESS|平台独立冒烟与安装、保留总门禁|
 |OFFLINE-003|P1|IN_PROGRESS|Windows 离线探针及断网实测边界|
-|DOC-001|P1|TODO|上下文、README、双语版本/性能与验收文档|
-|CI-002|P1|TODO|同 SHA CI、Release、Mac 签名及安装验证|
+|DOC-001|P1|DONE|上下文、README、双语版本/性能与验收文档|
+|CI-002|P1|IN_PROGRESS|同 SHA CI、Release、Mac 签名及安装验证|
 |RELEASE-001|P1|TODO|核 8 包及 SHA256 后才公开，区分发布/文档 SHA|
 
 ## 事件日志（最后条目为当前阶段和最近更新；未另记的状态沿用上条）
@@ -56,3 +56,4 @@
 - 11:35 续接 429：main 353195f7fa479699ca6f557d0540c82af5af6798，原 +4/-0，已 push origin main 并核远端；索引空，8 个 M 详见上下文 §9，非本轮修改 0。gh 已认证，Fork ADMIN，仅 2.1.3 已发，旧运行无本轮 SHA。6 个成员均 2.1.5。复验四目标生产树 Win 438/438、Mac x64 489/arm64 488，无 updater/reqwest/hyper/native-tls；NullHttpClient 未替换，五个迁移和 release/配置/UI 守卫通过。恢复了上一轮空库 Info 1 轮与基准原始结果，仅补跑缺失组。纯文本 LF 修复后离线整链路回归通过。下一步补离线探针和实装、同 SHA 门禁。
 - 11:37 DEV / RULE / DATA 回归：全 core 首次 471 通过、1 失败（旧富文本编辑断言要求删尾空格），修正为要求保留；单行表格仅剥末尾 CRLF，保留空单元格和普通单行换行。复跑 cargo test --locked -p kwikpaste-core 通过（472 + 集成测试，6 ignored）。普通/中文、用户编号和短横线、代码/JSON/SQL/日志、规则启停与 Include/Ignore/Sensitive、大小边界、纯文本回写、去重、FTS、备份清理再启动均通过；没有重跑已成功的 release 基准。
 - 11:48 45431f0 本地 core 修复已推送；353195f、45431f0 均未见自动 CI。CI-001/OFFLINE-003：分开 build-windows/build-macos，保留四构建/四冒烟和 Release 全依赖；旧 macOS 15 两池连续未分配，按 runner-images 支持列表换原生 macos-26 和 macos-26-intel，不改变目标或最低 OS。复用同一二进制，增加硬件禁止回退、实际 WARP 日志、设备恢复结果、安装重装卸载和便携探针。tools/platform-probes/offline.ps1 与 app selftest/platform/{instance,probe,seed} 使用空目录、MemoryClipboard、干扰项、FTS、原文回写、重启、隐藏帧、端点采样；-RequireDisconnected 仅检查已隔离 VM，不更改网络。Mac Release 双进程 capture/reopen 通过，PowerShell 语法检查、actionlint、fmt/check、workspace test（823 通过，7 ignored）/clippy、Release build 通过。Mac 补测万条完成，空库第二轮 305 s 后锁屏，脚本自行停止，未绕过锁屏；下一步整理实测、打包检查、最终 SHA CI。
+- 11:55 8e1fdf7df216db30177304f237c5084ff908d877 已推送，无同 SHA 自动运行。PERF 采样：353195f Info 100/100 首帧 P95 5.054 ms；空库 120/305 s 31.0/31.3 MiB，两轮证实 60/300 回收均调用但返回 0；万条文本 120/300 s 38.9/39.9 MiB。空库第 2 轮锁屏前有 305 s，之后未交互，混合库沿用旧测。CSV 和限制见 PERFORMANCE_2.1.5.md。Mac production-identity 编译通过。Finder 布局 AppleEvent -1712，换 CI=true 非交互打包成功；发现 ad-hoc 的 # designated 行与原 release grep 不符，Lite 改为严验 Signature=adhoc、DMG 校验、解包严格验签和 cmp，证书分支不变。隔离重放工作流检查和 check-native-artifacts 均通过。

@@ -1,6 +1,6 @@
 # KwikPaste Lite
 
-这是 [zhihengdu/KwikPaste](https://github.com/zhihengdu/KwikPaste) 的本地精简版，基于 [KwikPaste](https://github.com/ManSanDADADA/KwikPaste) 原生 Rust + GPUI 工作区。当前版本 **2.1.5**，对应标签 `lite-v2.1.5`。安装包见 [2.1.5 发布页](https://github.com/zhihengdu/KwikPaste/releases/tag/lite-v2.1.5)；版本及附件以发布页为准。
+这是 [zhihengdu/KwikPaste](https://github.com/zhihengdu/KwikPaste) 的本地精简版，基于 [KwikPaste](https://github.com/ManSanDADADA/KwikPaste) 原生 Rust + GPUI 工作区。当前源码 **2.1.5**，目标标签 `lite-v2.1.5`。请在 [正式发布页](https://github.com/zhihengdu/KwikPaste/releases/latest) 核对实际可用版本和架构；下表是 2.1.5 的文件命名，不代表已发布。 [English](docs/README.en-US.md)
 
 ## 使用
 
@@ -9,9 +9,11 @@
 | 打开历史 | `Alt+C` | `⌃⌥C` |
 | 偏好设置 | `Alt+X` | `⌥X` |
 
-升级保留自定义快捷键。支持纯文本、代码、HTML、RTF 和图片，提供搜索、收藏、置顶、分组、备注、文本识别及自定义规则。在「收录与清理」中可关闭图片收录、富文本格式或来源应用图标，立即减少后续处理；已有历史保留。新增开关对旧配置默认开启。Lite 不提供同步和本地拓展，也不通过上游更新源自动升级。
+升级保留自定义快捷键。支持纯文本、代码、HTML、RTF 和图片，提供搜索、收藏、置顶、分组、备注、文本识别及自定义规则。新安装及重置默认只收纯文本，图片、富文本和来源应用图标可在「收录与清理」中分别开启。旧配置保留原值，缺少新字段按旧行为兼容，不清除已有记录。
 
-**文件复制不再进入历史。** 从 Finder 或资源管理器复制文件、目录、多文件或图片文件时，系统仍可正常粘贴文件；即使附带文本或位图也跳过。复制路径字符串、代码和截图不受影响。升级前请备份：旧文件记录留在原库但不显示，合并导入会跳过这些记录。
+**离线使用。** 不包含同步、扩展、OCR、在线翻译、公告、反馈、遥测或自动更新服务。更新通过手动下载并本地安装完成。用户主动打开网址等外部操作不属于后台服务。
+
+**文件复制不再进入历史。** 从 Finder 或资源管理器复制文件、目录、多文件或图片文件时，系统仍可正常粘贴文件；即使附带文本或位图也跳过。路径字符串和代码仍按文本收录；截图等位图需开启图片收录。升级前请备份：旧文件记录留在原库但不显示，合并导入会跳过这些记录。
 
 ## 资源与渲染
 
