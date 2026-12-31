@@ -75,7 +75,7 @@ export const checkAppTarball = (buf, { product, version, identity }) => {
   const executable = entries.find(
     (entry) => entry.name === `${product}.app/Contents/MacOS/${product}`,
   );
-  if (!executable || executable.type !== "0") {
+  if (executable?.type !== "0") {
     problems.push(`${product}.app/Contents/MacOS/${product} is missing`);
   } else {
     if (executable.mode !== 0o755) {
@@ -159,10 +159,14 @@ export const checkPortableZip = (buf) => {
     buf,
     entries.find((entry) => entry.name === "KwikPaste/portable.txt"),
   );
+  // A Windows ZIP can be verified from a macOS checkout (or vice versa).
+  const text = readFileSync(
+    join(ROOT, "src-tauri", "assets", "portable.txt"),
+    "utf8",
+  ).replaceAll("\r\n", "\n");
   if (
-    !marker.equals(
-      readFileSync(join(ROOT, "src-tauri", "assets", "portable.txt")),
-    )
+    !marker.equals(Buffer.from(text)) &&
+    !marker.equals(Buffer.from(text.replaceAll("\n", "\r\n")))
   ) {
     problems.push("portable.txt differs from the marker 1.x ships");
   }
@@ -214,9 +218,13 @@ export const checkDirectory = (options) => {
   const product =
     options.identity === "test" ? "KwikPasteBundleTest" : "KwikPaste";
   const version = options.version;
-  const files = readdirSync(options.dir).filter((name) =>
-    statSync(join(options.dir, name)).isFile(),
-  );
+  const files = readdirSync(options.dir).filter((name) => {
+    // The local Lite publisher verifies the checksum file against the packages separately.
+    return (
+      (options.signed || name !== "SHA256SUMS.txt") &&
+      statSync(join(options.dir, name)).isFile()
+    );
+  });
   const publicKey = options.signed
     ? parsePublicKey(readFileSync(options.pubkey, "utf8"))
     : undefined;

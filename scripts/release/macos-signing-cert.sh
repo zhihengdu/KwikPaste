@@ -8,7 +8,7 @@
 #   MACOS_SIGNING_CERTIFICATE           contents of <out-dir>/kwikpaste-macos.p12.base64
 #   MACOS_SIGNING_CERTIFICATE_PASSWORD  contents of <out-dir>/password.txt
 # then deletes <out-dir>. Replacing the certificate later makes every user grant Accessibility again.
-# native-release.yml dry runs call this for a throwaway certificate.
+# Not used by local Lite builds, which use ad-hoc signatures.
 #
 # Usage: macos-signing-cert.sh <out-dir>
 set -euo pipefail

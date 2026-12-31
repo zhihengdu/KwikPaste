@@ -9,7 +9,7 @@ name: Publish 2.x Update Channels
 # 只处理主版本 ≥2 的 tag；1.x 仍由 channel-pointer.yml 处理，它对 2.x 直接跳过。老通道（七牛 stable/beta/nightly、
 # GitHub latest、channel-beta、channel-nightly）永远只有 1.x；2.x 在 GitHub 上的资产也永远不叫 latest.json。
 #
-# 由 native-release.yml 建的草稿被手动发布时触发（published 事件）；也可以 workflow_dispatch 传 tag 补跑。
+# 仅供上游仓库：发布时触发（published 事件），也可以 workflow_dispatch 传 tag 补跑。Lite 不发布更新清单。
 
 "on":
   release:
@@ -88,7 +88,7 @@ jobs:
 
           manifest_id="$(jq -r '.[] | select(.name == "latest-v2.json") | .id' assets.json)"
           if [[ -z "${manifest_id}" ]]; then
-            echo "::error::Release ${tag_name} has no latest-v2.json; native-release.yml uploads it to the draft."
+            echo "::error::Release ${tag_name} has no latest-v2.json."
             exit 1
           fi
           gh api -H "Accept: application/octet-stream" "repos/${GH_REPO}/releases/assets/${manifest_id}" > latest-v2.json

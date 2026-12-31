@@ -1,6 +1,24 @@
 ## 本次更新
 
-KwikPaste Lite 2.1.5 以离线文本工作为主。已移除在线公告、反馈、遥测、自动更新及相关网络客户端，不提供同步、扩展、OCR、在线翻译和文件历史。搜索、收藏、分组、匹配规则及备份均在本地使用。
+**KwikPaste Lite 2.1.5** 新增 Intel Mac 安装包，改进 Windows 软件渲染，并优化代码粘贴和大图预览。与上一个公开版 2.1.3 相比，有两项使用变化：
+
+- **新安装默认只收录纯文本。** 如需截图、富文本或来源应用图标，请在「偏好设置 → 收录与清理」中分别开启。升级保留已有选择。
+- **复制文件不再写入历史。** 从 Finder 或资源管理器复制文件后仍可正常粘贴。以纯文本复制的路径仍会收录；旧文件记录只是隐藏，并未从数据库中删除。
+
+历史搜索、收藏、分组、匹配规则及备份均在本地使用。已移除在线公告、反馈、遥测和自动更新，升级需手动下载安装包。
+
+**升级前请先备份历史记录和设置，完全退出旧版本。** Lite 安装版沿用原应用标识及数据目录，不适合与上游版并行使用。
+
+## 安装包选择
+
+| 适用设备 | 推荐下载 | 便携版 / 应用归档 |
+| --- | --- | --- |
+| Windows x64（Intel / AMD） | [x64 安装程序](https://github.com/zhihengdu/KwikPaste/releases/download/lite-v2.1.5/KwikPaste_2.1.5_x64-setup.exe) | [x64 ZIP](https://github.com/zhihengdu/KwikPaste/releases/download/lite-v2.1.5/KwikPaste_2.1.5_x64_portable.zip) |
+| Windows ARM64 | [ARM64 安装程序](https://github.com/zhihengdu/KwikPaste/releases/download/lite-v2.1.5/KwikPaste_2.1.5_arm64-setup.exe) | [ARM64 ZIP](https://github.com/zhihengdu/KwikPaste/releases/download/lite-v2.1.5/KwikPaste_2.1.5_arm64_portable.zip) |
+| Apple Silicon Mac（M 系列） | [Apple Silicon DMG](https://github.com/zhihengdu/KwikPaste/releases/download/lite-v2.1.5/KwikPaste_2.1.5_aarch64.dmg) | [Apple Silicon 应用归档](https://github.com/zhihengdu/KwikPaste/releases/download/lite-v2.1.5/KwikPaste_2.1.5_aarch64.app.tar.gz) |
+| Intel Mac | [Intel DMG](https://github.com/zhihengdu/KwikPaste/releases/download/lite-v2.1.5/KwikPaste_2.1.5_x64.dmg) | [Intel 应用归档](https://github.com/zhihengdu/KwikPaste/releases/download/lite-v2.1.5/KwikPaste_2.1.5_x64.app.tar.gz) |
+
+Windows 普通用户运行安装程序。便携版完整解压后运行 `KwikPaste/KwikPaste.exe`，保留同目录的 `portable.txt` 和 `data`。Mac 打开 DMG 并拖入「应用程序」。额外的 `.app.tar.gz` 是同架构应用归档，通常选择 DMG 即可。
 
 ## 性能优化
 
@@ -13,13 +31,13 @@ KwikPaste Lite 2.1.5 以离线文本工作为主。已移除在线公告、反�
 
 默认 auto 模式优先尝试硬件，设备及绘制资源不满足要求时可回退 D3D11 WARP。设备恢复有次数上限，避免无限初始化。WARP 使用低开销显示效果与可见区预加载策略。
 
-完全退出旧实例，再运行：
+如果窗口无法正常显示，可完全退出旧实例，在程序所在目录打开 PowerShell，强制使用软件渲染：
 
 ```powershell
-KwikPaste.exe --renderer=software
+.\KwikPaste.exe --renderer=software
 ```
 
-保留 `--renderer=auto` 和 `--renderer=hardware`。WARP 需要 Windows Direct3D 运行时和可用桌面会话。Basic Display Adapter、无 vGPU 虚拟机、RDP、锁屏与真实驱动重置仍需结合具体设备验证；CI 的故障注入不等同于全部真机环境。
+保留 `--renderer=auto` 和 `--renderer=hardware`。WARP 需要 Windows Direct3D 运行时和可用桌面会话。Basic Display Adapter、无 vGPU 虚拟机、RDP、锁屏与真实驱动重置仍需结合具体设备验证。
 
 ## 剪贴板收录优化
 
@@ -47,27 +65,18 @@ KwikPaste.exe --renderer=software
 - macOS 后台剪贴板回调使用 autoreleasepool；同系统序号的重复通知提前返回。
 - 修复 GitHub 安装包关闭更新器签名时同时跳过 macOS 应用签名的问题，保留 ad-hoc 应用签名与严格校验。
 
-## 安装包选择
-
-| 适用设备 | 普通安装 | 便携版 |
-| --- | --- | --- |
-| Windows x64（Intel / AMD） | [x64 安装程序](https://github.com/zhihengdu/KwikPaste/releases/download/lite-v2.1.5/KwikPaste_2.1.5_x64-setup.exe) | [x64 ZIP](https://github.com/zhihengdu/KwikPaste/releases/download/lite-v2.1.5/KwikPaste_2.1.5_x64_portable.zip) |
-| Windows ARM64 | [ARM64 安装程序](https://github.com/zhihengdu/KwikPaste/releases/download/lite-v2.1.5/KwikPaste_2.1.5_arm64-setup.exe) | [ARM64 ZIP](https://github.com/zhihengdu/KwikPaste/releases/download/lite-v2.1.5/KwikPaste_2.1.5_arm64_portable.zip) |
-| Apple Silicon Mac（M 系列） | [Apple Silicon DMG](https://github.com/zhihengdu/KwikPaste/releases/download/lite-v2.1.5/KwikPaste_2.1.5_aarch64.dmg) | — |
-| Intel Mac | [Intel DMG](https://github.com/zhihengdu/KwikPaste/releases/download/lite-v2.1.5/KwikPaste_2.1.5_x64.dmg) | — |
-
-Windows 普通用户运行安装程序。便携版完整解压后运行 `KwikPaste/KwikPaste.exe`，保留同目录的 `portable.txt` 和 `data`。Mac 打开 DMG 并拖入「应用程序」。额外的 `.app.tar.gz` 是同架构应用归档，通常选择 DMG 即可。
-
 ## 升级注意事项
 
-先备份并退出旧实例，再覆盖安装。保留数据库、图片、自定义规则与快捷键；不修改既有 migration。旧文件历史继续保留在库中但不显示，合并旧备份时跳过文件记录。不要同时运行上游版、Lite 安装版和便携版。
+覆盖安装保留数据库、图片、自定义规则与快捷键。合并旧备份时会跳过文件记录；全库恢复会替换当前数据库。便携版迁移时请一并复制 `data` 目录，不要同时运行安装版和便携版。
 
 ## 已知限制
 
-本 Fork 仅发布 GitHub 安装包，不连接上游自动更新或第三方镜像；需手动下载升级。没有使用上游私有更新签名、Apple Developer 证书或公证，系统可能提示来源确认，macOS 升级后可能需重新授予辅助功能权限。保留本地安装升级契约与签名兼容测试；请自行核对附件校验和。
+本版 Windows 安装包和便携版在 macOS 上交叉编译，尚未在 Windows 实机上安装、运行这批正式包。Windows x64 的一项富文本测试未通过：复制包含临时图片的 HTML 时，图片可能未能嵌入。新安装默认不收录富文本。
+
+Windows 安装包和主程序未使用 Authenticode 签名。macOS 应用使用 ad-hoc 签名，未经 Apple 公证。系统可能提示确认来源，macOS 升级后可能需要重新授予辅助功能权限。本版不使用上游更新签名，也不提供自动更新清单。
 
 未默认启用销毁重建窗口等实验休眠方式。内存中的字体、图形设备与窗口 backing store 仍有固定成本；请查看性能文档中的实测和未验证项目。
 
 ## 文件校验
 
-下载同一 Release 的 `SHA256SUMS.txt`。macOS 可在下载目录运行 `shasum -a 256 -c SHA256SUMS.txt`（需下载全部列出的附件）；单文件可运行 `shasum -a 256 文件名`。Windows 用 `Get-FileHash 文件名 -Algorithm SHA256`，与校验文件对应行比较。校验值用于检查下载完整性。
+下载同一 Release 的 [SHA256SUMS.txt](https://github.com/zhihengdu/KwikPaste/releases/download/lite-v2.1.5/SHA256SUMS.txt)，其中列出了 8 个安装包和归档的 SHA-256。macOS 可在下载目录运行 `shasum -a 256 -c SHA256SUMS.txt`（需下载全部列出的附件）；单文件可运行 `shasum -a 256 文件名`。Windows 用 `Get-FileHash 文件名 -Algorithm SHA256`，与校验文件对应行比较。校验值用于检查下载完整性。

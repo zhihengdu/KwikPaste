@@ -4,6 +4,7 @@ All notable changes to KwikPaste are documented here.
 
 ## 2.1.5
 
+- Lite packages are built locally. Maintainers verify all eight packages and their SHA-256 checksums before uploading a GitHub Release draft. Pushing code or tags no longer builds packages.
 - Remove remaining network clients, announcements, feedback, telemetry and automatic updates. Keep local upgrade and signature compatibility tests.
 - Default new installs and resets to text only. Reuse the capture buffer, preserve code whitespace and distinguish rule budget failures from misses. Protect unresolved exclusions and sensitive rules.
 - Run macOS idle heap reclamation even with debug logging off. Log the actual Windows renderer and recovery outcome. Separate platform smoke tests and exercise offline capture, search, paste and portable restart.

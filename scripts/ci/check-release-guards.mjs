@@ -1,16 +1,5 @@
-// Proves, without pushing any tag, that the 1.x release channels can never receive a 2.x build
-// (PLAN §2 rule 1):
-//
-//   1. release.yml (Tauri build, latest.json) is not triggered by v2+ tags, and its v2-guard refuses a
-//      v2+ tag given by hand;
-//   2. channel-pointer.yml (old Qiniu paths, channel-beta/nightly) skips v2+ tags;
-//   3. a 2.x release never carries a latest.json asset (native-release.yml and channel-pointer-v2.yml
-//      stop on one), and native-release.yml only runs for v2 tags.
-//
-// The tag filters are evaluated with GitHub's pattern rules; the guard snippets between
-// `# >>> <name>` and `# <<< <name>` are cut out of the workflow files and run with bash, so the test runs
-// the code the workflows run.
-//
+// Lite builds locally. The two upstream-only channel workflows must keep 1.x and 2.x separate.
+// Run the actual guard snippets in bash, without pushing tags or publishing assets.
 // Usage: node scripts/ci/check-release-guards.mjs
 import { spawnSync } from "node:child_process";
 import {
@@ -42,68 +31,6 @@ const check = (ok, label) => {
 
 const workflow = (name) => {
   return readFileSync(join(WORKFLOWS, name), "utf8").replaceAll("\r\n", "\n");
-};
-
-/**
- * The `on.push.tags` patterns of a workflow (a plain list of quoted strings).
- */
-const pushTags = (text) => {
-  const match = text.match(/^ {2}push:\n {4}tags:\n((?: {6}- .*\n)+)/m);
-  if (!match) {
-    throw new Error("no on.push.tags list");
-  }
-
-  return match[1]
-    .trim()
-    .split("\n")
-    .map((line) => {
-      return line.trim().replace(/^- /, "").replace(/^"|"$/g, "");
-    });
-};
-
-/**
- * GitHub filter pattern → RegExp: `*` any run without `/`, `**` anything, `?` / `+` quantify the
- * previous character, `[...]` a character class.
- */
-const patternRegex = (pattern) => {
-  let source = "";
-  for (let index = 0; index < pattern.length; index += 1) {
-    const char = pattern[index];
-    if (char === "*") {
-      if (pattern[index + 1] === "*") {
-        source += ".*";
-        index += 1;
-      } else {
-        source += "[^/]*";
-      }
-    } else if (char === "?" || char === "+") {
-      source += char;
-    } else if (char === "[") {
-      const end = pattern.indexOf("]", index);
-      source += pattern.slice(index, end + 1);
-      index = end;
-    } else {
-      source += char.replace(/[.\\^$|(){}]/g, "\\$&");
-    }
-  }
-
-  return new RegExp(`^${source}$`);
-};
-
-/**
- * Whether a tag push triggers a workflow with these patterns: the last matching pattern wins, a `!`
- * pattern excludes.
- */
-const triggers = (patterns, tag) => {
-  let matched = false;
-  for (const pattern of patterns) {
-    const negative = pattern.startsWith("!");
-    if (patternRegex(negative ? pattern.slice(1) : pattern).test(tag)) {
-      matched = !negative;
-    }
-  }
-
-  return matched;
 };
 
 /**
@@ -180,30 +107,21 @@ const TWO_PLUS = [
   "v12.0.0-rc.1",
 ];
 
-// 1. release.yml
-const release = workflow("release.yml");
-const releaseTags = pushTags(release);
-for (const tag of ONE_X) {
-  check(triggers(releaseTags, tag), `release.yml builds ${tag}`);
-}
-for (const tag of [...TWO_PLUS, "lite-v2.1.5", "channel-v2-stable"]) {
-  check(!triggers(releaseTags, tag), `release.yml is not triggered by ${tag}`);
-}
-const releaseGuard = snippet(release, "v2-guard");
-for (const tag of ONE_X) {
+// Automatic builds must not return when syncing workflow files from upstream.
+for (const name of [
+  "native-ci",
+  "native-release",
+  "native-install-over-1x",
+  "release",
+  "nightly",
+]) {
   check(
-    runSnippet(releaseGuard, { tag_name: tag }).status === 0,
-    `release.yml v2-guard lets ${tag} through`,
-  );
-}
-for (const tag of [...TWO_PLUS, "vnext"]) {
-  check(
-    runSnippet(releaseGuard, { tag_name: tag }).status !== 0,
-    `release.yml v2-guard refuses ${tag} given by hand`,
+    !existsSync(join(WORKFLOWS, `${name}.yml`)) &&
+      !existsSync(join(WORKFLOWS, `${name}.yaml`)),
+    `${name} is not an active workflow`,
   );
 }
 
-// 2. channel-pointer.yml
 const pointerGuard = snippet(workflow("channel-pointer.yml"), "v2-guard");
 for (const tag of [...ONE_X, "channel-beta", "channel-v2-stable"]) {
   const result = runSnippet(pointerGuard, { tag_name: tag });
@@ -220,19 +138,6 @@ for (const tag of TWO_PLUS) {
   );
 }
 
-// 3. native-release.yml and channel-pointer-v2.yml
-const native = workflow("native-release.yml");
-const nativeTags = pushTags(native);
-for (const tag of ["v2.0.0", "v2.0.0-beta.1", "v2.3.4", "lite-v2.1.5"]) {
-  check(triggers(nativeTags, tag), `native-release.yml builds ${tag}`);
-}
-for (const tag of [...ONE_X, "channel-v2-stable"]) {
-  check(
-    !triggers(nativeTags, tag),
-    `native-release.yml is not triggered by ${tag}`,
-  );
-}
-
 const pointerV2 = workflow("channel-pointer-v2.yml");
 for (const [name, text] of [
   ["channel-pointer.yml", workflow("channel-pointer.yml")],
@@ -243,33 +148,20 @@ for (const [name, text] of [
     `${name} restricts external publishing to the upstream repository`,
   );
 }
-check(
-  native.includes("actions: read") &&
-    native.includes("publish-lite.mjs --check-ci"),
-  "Lite release checks Native CI with read access before creating a draft",
-);
 const names =
   "KwikPaste_2.0.0_x64-setup.exe\nKwikPaste_2.0.0_x64-setup.exe.sig\nlatest-v2.json\n";
-for (const [file, text] of [
-  ["native-release.yml", native],
-  ["channel-pointer-v2.yml", pointerV2],
-]) {
-  const guard = snippet(text, "no-latest-json");
-  check(
-    runSnippet(
-      guard,
-      { TAG_NAME: "v2.0.0", tag_name: "v2.0.0" },
-      { "asset-names.txt": names },
-    ).status === 0,
-    `${file} accepts a 2.x release with latest-v2.json`,
+const guard = snippet(pointerV2, "no-latest-json");
+for (const latest of [false, true]) {
+  const result = runSnippet(
+    guard,
+    { TAG_NAME: "v2.0.0", tag_name: "v2.0.0" },
+    { "asset-names.txt": latest ? `${names}latest.json\n` : names },
   );
   check(
-    runSnippet(
-      guard,
-      { TAG_NAME: "v2.0.0", tag_name: "v2.0.0" },
-      { "asset-names.txt": `${names}latest.json\n` },
-    ).status !== 0,
-    `${file} stops on a latest.json asset`,
+    latest ? result.status !== 0 : result.status === 0,
+    latest
+      ? "channel-pointer-v2.yml stops on a latest.json asset"
+      : "channel-pointer-v2.yml accepts a 2.x release with latest-v2.json",
   );
 }
 
