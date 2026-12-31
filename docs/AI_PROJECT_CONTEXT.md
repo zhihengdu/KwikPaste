@@ -56,7 +56,7 @@ flowchart LR
 | 启动与单实例 | 安装/辅助入口先分流，初始化健康管理；主实例先建 Core 再建 GPUI，第二实例转交请求 | `A/main.rs`、`A/platform/mod.rs`、`A/core_host.rs` | `main` → `launch` → `core_host::start` → `configure_renderer`（Win）→ `create` → `Application::run` → `platform::start` → `clipboard::attach` | `O/single_instance.rs`、`A/identity.rs` | 已实现；正式身份和开发身份不同。面板默认隐藏，`QuitMode::Explicit`。 |
 | 生命周期 | 服务注入、设置/DB/清理启动、退出关停和崩溃降级 | `C/root.rs`、`C/runtime.rs`、`A/platform/settings.rs`、`A/health/mod.rs` | `CoreHost`、`Core::start` / `shutdown`、`serve`、`clean_exit` | `CoreRuntime`、`NativeServices`、`CoreEvent` channel | Tokio 2 worker、最多 4 blocking，不是进程总线程数。崩溃降级可停监听；正常退出需清理看门狗标记。 |
 | 监听 | 监听变化、稳态等待、重试、来源过滤、回环抑制 | `C/clipboard/watcher.rs`、`C/clipboard/guard.rs` | `start_watcher` → `spawn` → `ClipboardChangeHandler::handle_change` → `capture_change`、`RepeatFilter`、`WritebackGuard` | `clipboard-rs` 0.3.5、OS 序号、独立线程 | 同序号早退；macOS `changeCount` 轮询 120 ms、稳定等待 40 ms；Windows `WM_CLIPBOARDUPDATE`、等待 150 ms。最多 6 轮稳定检查；读错再按 7 档延时重试。 |
-| 文本/图片收录 | 选择格式，检查字节、敏感/忽略规则，构造条目及来源 | `C/clipboard/read.rs`、`C/clipboard/ingest.rs`、`C/clipboard/apps_registry.rs` | `ClipboardReader::read_with_capture` → `build_item_with_settings` → `capture_source` | `ClipboardBackend`、`CompiledRules`、`ImageStore` | 纯文本保留缩进换行，富文本以系统纯文本检索；来源缓存 1024。1 s 内连续同哈希可被 RepeatFilter 合并，不能推断每次复制都写库。 |
+| 文本/图片收录 | 选择格式，检查字节、敏感/忽略规则，构造条目及来源 | `C/clipboard/read.rs`、`C/clipboard/ingest.rs`、`C/clipboard/apps_registry.rs` | `ClipboardReader::read_with_capture` → `build_captured_item` → `capture_source` | `ClipboardBackend`、`CompiledRules`、`ImageStore` | 纯文本保留缩进换行，富文本以系统纯文本检索；来源缓存 1024。1 s 内连续同哈希可被 RepeatFilter 合并，不能推断每次复制都写库。 |
 | 规则 | 合并内置与用户覆盖、校验、编译、匹配、测试 | `C/clipboard/rules.rs`、`C/clipboard/rules/detect.rs`、`A/preferences/view/custom_rules.rs` | `effective_rules`、`RuleCache`、`CompiledRules`、`RuleEditor::run_test` | `regex`、`fancy-regex` 兼容旧模式、设置快照 | 已实现；预算、优先级及禁用语义见 §5。 |
 | 持久化与变更通知 | 来源 upsert、串行去重、通知清理及 UI | `C/clipboard/persist.rs`、`C/db/items.rs`、`C/events.rs` | `persist_and_notify` → `store` → `upsert_item` → `ClipboardUpserted` | BLAKE3、`upsert_lock`、池、`A/platform/settings.rs` | 先拿锁再取池，换库不会写旧连接；来源失败可降级。轻量 UI 读取可取消，写入独立完成。 |
 | 数据库 | 打开 `db/clipboard.db`、校验迁移、共享连接 | `C/db/init.rs`、`C/db/path.rs`、`C/env.rs`、`C/db/state.rs` | `init`、`adopt_published_checksums`、`CoreOptions` | sqlx 0.9.0、SQLite、[12 个迁移](../crates/kwikpaste-core/migrations/) | 默认上限 3，WAL + Normal、外键、增量 auto-vacuum（旧库生效有条件），不覆盖既有校验和。 |
@@ -69,9 +69,9 @@ flowchart LR
 | 非激活窗口与粘贴 | 串行开合、定位、原应用焦点和按键注入 | `A/platform/panel.rs`、`A/platform/paste.rs`、`A/platform/native_windows.rs`、`A/platform/native_macos.rs` | `PanelCommand` → `run` → `show` / `hide`、`paste`、`paste_selection` | `U/lib.rs::open_window`、`O/win/panel.rs`、`O/mac/panel.rs`、`O/keystroke.rs` | 两端 `show_without_activating`；编辑态另处理。UI 主题从 `U/theme/` 取值。隐藏保留原生窗口。 |
 | 图形与恢复 | macOS Metal，Windows D3D11 / WARP | `G/gpui-pre-apple/src/metal_renderer.rs`、`G/gpui-pre-windows/src/directx_devices.rs`、`A/platform/watchdog.rs` | `MetalRenderer`、`get_adapter`、`render_ok` | `O/mac/metal.rs`、GPUI 补丁 | Metal 初始图集 512；Windows 选择和恢复见 §13。设备异常可能有序重启。 |
 | 配置与清理 | 读写 `settings.json`、校验 patch、定时与插入触发保留策略 | `C/settings/store.rs`、`C/settings/model.rs`、`C/clipboard/cleanup.rs`、`C/db/retention.rs` | `Core::update_settings`、`SettingsStore::update` / `commit_update`、`write_atomic`、`CleanupScheduler` | `SettingsUpdated` → `A/platform/settings.rs::follow` | 对象深合并，数组整替；坏配置保护、规则回滚。清理 tick 60 s、请求防抖 1.5 s，区别于 UI 闲置。 |
-| 隐藏与闲置 | 取消预览和读取、清位图、安排唯一闲置任务 | `A/platform/trim.rs`、`A/clipboard/view/list.rs`、`O/mac/mod.rs`、`O/win/mod.rs` | `IdleTrim`、`schedule`、`any_visible` | `PanelEvent`、窗口关闭订阅 | 显示时取消，60 s 再检查可见性；Win 请求收缩工作集，Mac 设计上 60/300 s 归还空闲堆页，实际受 MAC-001 限制。 |
-| 安装 / 备份 / 更新 | 安装外壳、迁移和恢复、更新 UI 与签名验证 | `S/bin/pack.rs`、`S/stub/mod.rs`、`A/setup/mod.rs`、`A/setup_mac.rs`、`C/backup.rs`、`R/lib.rs` | `stub::run`、`run_if_requested`、`merge_items`、`overwrite_import`、`Updater::start` | `S/install.rs`、`R/channel.rs`、`R/verify.rs` | Windows setup / portable；Mac DMG / app 归档。生产端点空，保留验证和测试交接。 |
-| 构建发布 | 编译检查、冒烟、装包、草稿 | `.github/workflows/native-ci.yml`、`.github/workflows/native-release.yml` | `check`、`build`、`smoke`、`install-test`、`publish-lite` | `scripts/release/package-native.mjs`、`scripts/release/publish-lite.mjs`、`gh` | 已定义，未在本 Fork 完整跑通。CI 开发身份构建和正式包有区别。 |
+| 隐藏与闲置 | 取消预览和读取、清位图、安排唯一闲置任务 | `A/platform/trim.rs`、`A/clipboard/view/list.rs`、`O/mac/mod.rs`、`O/win/mod.rs` | `IdleTrim`、`schedule`、`any_visible` | `PanelEvent`、窗口关闭订阅 | 显示时取消，60 s 再检查可见性；Win 请求收缩工作集，Mac 60/300 s 尝试归还空闲堆页，已独立于日志。 |
+| 安装 / 备份 / 升级 | 本地覆盖安装与备份恢复 | `S/bin/pack.rs`、`S/stub/mod.rs`、`A/setup/mod.rs`、`A/setup_mac.rs`、`C/backup.rs` | `stub::run`、`run_if_requested`、`merge_items`、`overwrite_import` | `S/install.rs`、`R/verify.rs` | updater 仅 cfg(test)，本地安装、历史签名和清单契约保留。 |
+| 构建发布 | 编译检查、冒烟、装包、草稿 | `.github/workflows/native-ci.yml`、`.github/workflows/native-release.yml` | `check`、`build-*`、`smoke-*`、`install-test`、`publish-lite` | `scripts/release/package-native.mjs`、`scripts/release/publish-lite.mjs`、`gh` | 已定义，未在本 Fork 完整跑通。CI 开发身份构建和正式包有区别。 |
 
 ## 5. 已实现功能及精简范围
 
@@ -79,10 +79,10 @@ flowchart LR
 | --- | --- | --- |
 | 规则配置 | `clipboard.customRules` 存自定义和被改过的内置项。最多 100 条自定义，模式串 ≤500 字符；新建默认 `Regex`、优先级 100，旧配置缺 mode 用 `LegacyRegex`。支持 Exact / Contains / Prefix / Suffix / Detect。 | `C/clipboard/rules.rs::check_ids` / `compile_pattern`、`C/settings/store.rs::prepare_rules`。新正则用 `regex`；旧模式才允许回退到有回溯限制的 `fancy-regex`。禁用仍校验身份、字段与总量，不编译、不执行；重新启用要通过校验。 |
 | 决策和编号 | 内置默认 Include，优先级从 1000 起，Text 兜底排最后；按优先级升序稳定排序。Include/Ignore 首命中竞争，Sensitive/Snippet 独立；无 Ignore 时收录排除判断可直接返回。UUID、JSON、SQL、代码、日志等是文本检测，非 OCR。 | `CompiledRules::build` / `matches` / `spans`；`C/clipboard/rules/detect.rs::user_id` 按整段 ASCII，默认 3–128 字节、至少一个字母和数字，内部可有单个连字符，`dash=true` 表示必须有。纯数字另有 Digits。无命中并不等于拒收。 |
-| 设置与预算 | `render_custom_rules` 每条一个 Switch，按 ID 写回；`test_rule` 模拟匹配、首命中和是否收录。默认文本 4 MiB、图片 100 MiB，设 0 不限收录大小。 | 非 Text 检测及测试输入上限 256 KiB；新正则除 Sensitive 外对 >1 MiB 返回不匹配，不截前缀；字面量、旧正则不受此条限制。修改规则不全库重扫。见 RULE-001。 |
-| 轻量收录 | `image`、`keepRichText`、`showSourceIcons` 默认 true；关图保留可用文本，关富文本跳过 HTML/RTF，关图标仍有名称和筛选。 | `C/clipboard/read.rs`、`C/db/apps.rs`、`A/preferences/schema.rs`。关闭不抹旧图片或图标。`skipMarked` 默认开；`collectSecrets`、`redactSecrets` 默认均开，标敏/展示脱敏不能当作禁止存储或库加密。 |
-| 删除文件历史 | Files 格式先否决，附带文字、图片也跳过；仅路径文本及截图仍可收。无文件卡片/分组/失效扫描；保留图片作为文件粘贴/拖出、定位路径文本和应用图标。 | `C/clipboard/read.rs`、`C/ops/items.rs::prepare_paste_image_as_file`、`C/db/items.rs`、`C/db/retention.rs`、`C/backup.rs`。旧行不展示，常规清空/保留策略跳过；合并导入跳过并计数，覆盖恢复可保留。 |
-| 删除服务 | 移除原生同步、扩展宿主与分发、OCR、截图扩展、翻译、WeType 相关实现。Lite 无生产更新清单或用量上报地址；生产模式默认 `offlineMode=false`，仍可拉公告，反馈有独立入口。 | `R/lib.rs::start`、`R/channel.rs`、`R/usage.rs`、`R/announcement.rs::sources`。`extensions/ppocr/licenses/` 留三份声明，`S/uninstall.rs` 清旧目录；`0005/0006/0012` 等历史迁移、旧字段仍在，不构成同步运行证据。 |
+| 设置与预算 | `render_custom_rules` 每条一个 Switch，按 ID 写回；`test_rule` 模拟匹配、首命中和是否收录。默认文本 4 MiB、图片 100 MiB，设 0 不限收录大小。 | 非 Text 检测 256 KiB，规则测试输入上限 10 MiB。新正则和旧回溯正则预算 1 MiB；字面量和旧线性正则不受此限制。未决 Ignore / Sensitive 超支或执行失败时保护性拒收。修改规则不全库重扫。见 RULE-001。 |
+| 轻量收录 | `image`、`keepRichText`、`showSourceIcons` 新装/重置默认 false，旧配置保留已存值和原缺省行为；关图保留可用文本，关富文本跳过 HTML/RTF，关图标仍有名称和筛选。 | `C/clipboard/read.rs`、`C/db/apps.rs`、`A/preferences/schema.rs`。关闭不抹旧图片或图标。`skipMarked` 默认开；`collectSecrets`、`redactSecrets` 默认均开，标敏/展示脱敏不能当作禁止存储或库加密。 |
+| 删除文件历史 | Files 格式先否决，附带文字、图片也跳过；路径文本及启用图片时的截图仍可收。无文件卡片/分组/失效扫描；保留图片作为文件粘贴/拖出、定位路径文本和应用图标。 | `C/clipboard/read.rs`、`C/ops/items.rs::prepare_paste_image_as_file`、`C/db/items.rs`、`C/db/retention.rs`、`C/backup.rs`。旧行不展示，常规清空/保留策略跳过；合并导入跳过并计数，覆盖恢复可保留。 |
+| 删除服务 | 移除同步、扩展、OCR、翻译、公告、反馈、遥测、自动更新；旧 migration、图标及安装清理不等于运行服务。 | `2de0e39`、`scripts/ci/check-forbidden-deps.mjs`；`production-identity` 树 Win x64/ARM64 各 438，Mac x64/arm64 489/488，无 updater、reqwest、hyper、native-tls。GPUI `NullHttpClient` 未替换。 |
 
 ## 6. 历史版本与已提交修改
 
@@ -115,6 +115,10 @@ flowchart LR
 | `323fa0a` · 12-30 · 2.1.5（1） | fix(ci): restrict deep idle heap collection to macOS | 仅 `A/platform/trim.rs`，整段深闲置等待及检查用 macOS cfg，消除 Windows `needless_return`，Windows 仅保留 60 s。 | 该 SHA 历史 Windows Check、后续 `40e059d` Check 均成功；未解决 MAC-001。 |
 | `40e059d` · 12-30 · 2.1.5（3） | fix(release): preserve macOS app signing in GitHub-only packages | `scripts/release/package-native.mjs` 把脚本 `--no-sign` 转成禁用 updater 产物，不再向 Tauri 透传全禁签；严格验证 `.app` 后再 tar。另改 `docs/PERFORMANCE_2.1.5.md` 和 `docs/RELEASE_2.1.5.zh-CN.md`。 | 报告记载本地正式身份 Apple Silicon 签名、内容及 DMG 校验；非 Apple 公证。尚无此 SHA 双 Mac CI 包，见 CI-002。 |
 
+### 本轮新增提交（12-31）
+
+`2de0e39` → `3f5c67e` → `b46e3d0` → `353195f`（见 §1），`45431f0` 修正纯文本粘贴与离线重启回归，`8e1fdf7` 拆 CI 并加独立 WARP 探针。11:49 写入前均已推送，工作树、索引干净。
+
 ## 7. 已提交但未推送的修改
 
 2026-12-31 11:31 续接前 `main` 超前 4、落后 0；已正常推送 `a9ec159..353195f`，远端 SHA 已复核。无其它分支需要合入。
@@ -133,34 +137,32 @@ flowchart LR
 
 ## 11. 当前问题清单
 
-**16 项开放记录：9 `confirmed`，7 待验证（6 `suspected` + 1 `fixed-unverified`）；P0 1 / P1 6 / P2 8 / P3 1。** 计数按 ID，不重复计历史已完成项。P0 核心/数据/发布阻塞，P1 主要体验与资源，P2 有价值的局部问题，P3 低收益维护。`confirmed` 只确认表中窄结论，含已知设计限制；不代表已发生用户故障。成本与实施条件见 §16。
+**12 项开放记录**（P0 1 / P1 4 / P2 6 / P3 1，状态以逐项证据为准）。MAC-001、RULE-001、CLIP-001、DB-001 在 §18，额外资源测量继续归 PERF。
 
 来源：§6 diff、当前源码与 tests、§12 报告及 CSV、§15 Job 日志和注解。`gh api` 查询本 Fork 全状态 issues 返回空；在原生 crates、脚本、平台探针和工作流中检索 TODO/FIXME/HACK 未发现可直接立项的标注。无真实剪贴板、用户库或个人调试日志作为证据。
 
 | ID · 模块 / 问题 | 优先级 | 状态 | 表现、原因与影响 | 证据 / 提交 | 建议及验收条件 |
 | --- | --- | --- | --- | --- | --- |
-| CI-001 · 四架构门禁 | P0 | confirmed | macOS 托管 runner 多次未接单，`needs: build` 连带跳过 Windows 冒烟和 installer-size；此 SHA 无通过的 Native CI，阻断正式流程。 | `40e059d`、`f845efd`；`.github/workflows/native-ci.yml`，§15 注解 | 先恢复可运行环境，评估按架构拆下游任务；同一候选 SHA 全部 job 成功且探针可查，保留发布总门禁。 |
-| RELEASE-001 · 下载入口超前 | P1 | confirmed | README/发布稿指向尚不存在的 2.1.5；Latest 是 2.1.3 且无 Intel Mac，用户可能找不到包或误判功能。 | `5a93626`、`README.md`、`docs/RELEASE_2.1.5.zh-CN.md`、§15 | 区分目标与 Latest；公开前核准现有链接，发版后 Tag 解引用、8 包、校验和、文案和实际下载一致。 |
-| MAC-001 · 正常 release 跳过堆回收 | P1 | confirmed | `release_free_heap()` 仅作为两处 `log::debug!` 的参数，正常 Info 下不求值，60/300 s 任务不会主动调用该 API。缓存清理仍执行，不能推断实际损失多少 MiB。 | `6877fc2`、`e62dfd2`、`323fa0a`；`A/platform/trim.rs`、`A/health/logger.rs`、`A/selftest.rs`、`O/mac/mod.rs`；下方验证 | 先执行再记录数值。Info/Debug 同样触发；期间唤起应取消、可见时跳过；分别量回收字节、Footprint 和首帧。 |
+| CI-001 · 四架构门禁 | P0 | in-progress | 旧 Mac 分配失败曾拖停 Windows 冒烟；现拆平台，并保留正式总门禁。 | `8e1fdf7`，§15 | 复核最终 SHA 全部 job 和探针。 |
+| RELEASE-001 · 发布闭环 | P1 | in-progress | README 已指向 Latest，2.1.5 文案仅为发布稿。 | `README.md`、§15 | 通过同 SHA CI、正式打包，核 Tag、8 包与校验文件后再公开。 |
 | WIN-001 · 无 GPU 安装/恢复风险 | P1 | suspected | 有 WARP 与有限重试，缺系统组合实测；驱动、桌面或高 DPI 切换能否稳定恢复未知，未确认黑屏。 | `ca582cf`、`e62dfd2`、`G/gpui-pre-windows/src/platform.rs`、`A/intro/install.rs`、§13 | 先在 x64 走自动与强制软件，验安装、绘制、搜索、粘贴、锁屏恢复；故障注入后能出帧或有界退出重启，不忙循环。 |
-| WIN-002 · 后端日志被过滤 | P2 | confirmed | GPUI 的 `renderer=…` 为外部 crate 的 Info；应用文件日志和自测 stderr 对非 KwikPaste target 仅收 Warn 及以上。不能只按文档找该行判断后端。 | `ca582cf`；`G/gpui-pre-windows/src/directx_devices.rs`、`A/health/logger.rs::enabled`、`A/selftest.rs` 的 `StderrLogger::enabled` | 应用层在初始化及恢复后报告实际模式；普通及自测日志可区分请求/实际模式，且与 `software_renderer()` 一致。 |
+| WIN-002 · 实际后端 | P2 | fixed-unverified | `b46e3d0` 已用应用 target 记录设备和恢复。 | `A/platform/watchdog.rs` | 实跑核对渲染日志及故障注入。 |
 | PERF-001 · 窗口循环后驻留 | P1 | suspected | 阶段版空库 100 次后 RSS 404.469 MiB，设置 20 次后独立样本 Footprint 高于基线；采样边界/窗口资源/分配器有待拆分，未证实泄漏。 | `ca582cf`、`e62dfd2`；`A/preferences/view.rs`、`A/clipboard/view/viewer.rs`、`A/platform/trim.rs`、§12 | 解锁桌面多轮同条件，追踪窗口、订阅、图集和缓存。关闭后数目回归，65/305 s 及 1 h 无持续增长，报告异常样本。 |
 | PERF-002 · 后台 CPU 和唤醒 | P1 | suspected | macOS 120 ms 轮询、10 s 渲染健康检查、60 s 清理 tick 仍在；自测禁用真实监听，生产唤醒及 WARP CPU 缺证据，尚不能判为过高。 | `f86f3bb`、`e62dfd2`；`C/clipboard/watcher.rs`、`C/clipboard/cleanup.rs`、`A/platform/watchdog.rs` | 用专用合成环境分别测监听开关、前台/隐藏及实际渲染器；给出进程 CPU 时间差、线程、唤醒及复制延迟；不漏收或增加回环。 |
-| RULE-001 · 大文本规则边界 | P1 | confirmed | 超过 1 MiB 的新 Regex Ignore 不匹配，仍可能在默认 4 MiB 内被收录；非 Text 检测和测试输入有 256 KiB 限制。不是所有规则都匹配任意全文。 | `16b5efd`；`C/clipboard/rules.rs::within_budget` / `test_rule`、`C/clipboard/rules/detect.rs`、`C/clipboard/ingest.rs` | 明示跳过原因并确定排除策略；按阈值前/等/后测多字节、禁用、重启和敏感保护，测试页与实际行为可解释。 |
 | IMG-001 · 高分辨率格式取舍 | P2 | confirmed | 48 MP WebP Rust 路径仍有约 247 MiB 单进程峰值 RSS；同尺寸 PNG ImageIO 更省内存却更慢。非所有格式收益。 | `e62dfd2`；`C/imaging/image_io.rs`、`A/clipboard/view/image_cache.rs`、§12 | 只在确有大图负载时按格式 A/B；对照峰值及耗时，方向/透明/色彩/异常尺寸通过，不损原图。 |
-| CLIP-001 · 纯文本副本 | P2 | confirmed | `draft_plain_text` 调 `draft_text`，同一纯文本分别 `to_owned` 给 content 和 search_text；确认复制行为，未量化实际瓶颈。 | `f86f3bb` 基线至 `40e059d`；`C/clipboard/ingest.rs`、`C/db/items.rs` | 先做按大小分配剖析，再评估所有权转移或绑定复用；文本、FTS、去重、富文本原文和编辑回退等价，峰值有复测。 |
-| DB-001 · 查询扩展性与写入长尾 | P2 | suspected | CI 合成 5 万条查询比千条慢，写入存在个别高耗时样本；短词 LIKE、排序、锁等待和 runner 干扰待分离，未证实 UI 卡顿。 | `ea45d8b`、`16b5efd`、`40e059d`；`C/db/items.rs`、`C/bench.rs`、§12 | 用 release/sqlx 分段计时及查询计划核对；报告长短词、深页和写入 P50/P95/max，检索、顺序、去重和总数正确。 |
 | SEC-001 · 历史路径留存 | P2 | confirmed | 旧 files 行被隐藏而非擦除，备份/覆盖恢复仍可能含路径；常规清空不保证清除这些旧数据。未见外传证据。 | `ca582cf`；`C/backup.rs::merge_items` / `overwrite_import`、`C/db/retention.rs`、[精简说明](LITE_CHANGES.md) | 维护升级提示及合成旧库回归；合并跳过且计数，覆盖恢复有备份且不展示。任何擦除需另定迁移和恢复方案。 |
 | PERF-003 · 取消后在途工作 | P2 | suspected | 取消外层任务不保证已执行的 SQLite 或阻塞解码立即停止；当前有票据和许可，是否仍产生可见浪费待测。 | `e62dfd2`；`C/runtime.rs::read_task`、`C/clipboard/storage.rs`、`A/clipboard/view/list.rs` | 快滚、隐藏、换查询、同 key 重试下跟踪队列和完成数；上限有效、旧结果不覆盖、写操作完成，闲置后无持续任务。 |
 | CI-002 · macOS 归档签名 | P2 | fixed-unverified | 关闭 updater 签名曾同时关闭应用签名；脚本已修、本地 Apple Silicon 有验证，正式流水线与 Intel 未闭环。 | `40e059d`；`scripts/release/package-native.mjs`、`scripts/ci/check-native-artifacts.mjs` | 两种 Mac 归档解开后严格 codesign、架构/版本、DMG 和 SHA 校验均通过，无 updater 产物。 |
 | MAC-002 · 登录启动后卸载辅助进程 | P2 | suspected | 本分支 LaunchAgent 未带上游新增的进程组设置，退出后清理子进程可能被一同结束；本 Fork 未复现。 | `f86f3bb` 对比上游 `f51ce75`；`O/autostart.rs`、`A/platform/uninstall_mac.rs` | 在隔离账户用无害标记子进程对照登录/手动启动，核实能否存活至任务完成；不在真实账户卸载或清数据。 |
 | BUILD-001 · 精简残留辨识 | P3 | confirmed | Core manifest 与部分注释仍提单图文件、同步；历史声明、清理代码与图标依赖易被误删。未证实存在独占可删运行依赖。 | `16b5efd`、`ca582cf`；`crates/kwikpaste-core/Cargo.toml`、`C/clipboard/icon.rs`、`scripts/ci/check-forbidden-deps.mjs` | 按四目标依赖树复核；清陈旧说明，保留合法用途与许可证。禁用服务不进入产物，来源图标正常。 |
 
-**MAC-001 的证据链**：`A/health/mod.rs::install` 分流。普通 release 的 `logger::init` 设置 Info；`selftest::init_logging` 设置 Debug，即使二进制为 release 也不同。`Cargo.lock` 锁定 `log 0.4.34`，该 crate `src/macros.rs` 先判断 `max_level()` 再格式化。2026-12-31 仓库外 Rust 1.96.0 离线 release 最小实验，以递增计数器替代两次 Debug 参数：Info 求值 0/2，Debug 2/2。只验证宏语义，未运行用户应用、未测回收量。§12 中自测数据保留原口径。
+**MAC-001 修复前的证据链**：`A/health/mod.rs::install` 分流。普通 release 的 `logger::init` 设置 Info；`selftest::init_logging` 设置 Debug，即使二进制为 release 也不同。`Cargo.lock` 锁定 `log 0.4.34`，该 crate `src/macros.rs` 先判断 `max_level()` 再格式化。2026-12-31 仓库外 Rust 1.96.0 离线 release 最小实验，以递增计数器替代两次 Debug 参数：Info 求值 0/2，Debug 2/2。只验证宏语义，未运行用户应用、未测回收量。§12 中自测数据保留原口径。
 
 ## 12. 性能基线与优化记录
 
-**读表方式**：组号绑定下列元数据，后续各行继承该组的日期/构建/环境/来源。所有业务输入均为合成夹具；本轮未跑整套性能测试。阶段构建无法精确落到提交的用二进制 SHA-256 前缀，不把它当 Git SHA。未提供的信息记未知，历史数据均需在正式候选上复核。
+2026-12-31 M2 16 GiB / macOS 15.7.7 arm64 Release Info `353195f`：空库 100 次首帧 P95 5.054 ms，循环后 Footprint/RSS 36.0/396.172 MiB；万条纯文本隐藏 120/300 s 38.9/39.9 MiB。首轮完整，再测一轮到 305 s 后锁屏终止。详见[实测、CPU、线程、CSV 与限制](PERFORMANCE_2.1.5.md)。
+
+**读表方式**：组号绑定下列元数据，后续各行继承该组的日期/构建/环境/来源。所有业务输入均为合成夹具；本轮仅复测离线候选，旧对照标记如下。阶段构建无法精确落到提交的用二进制 SHA-256 前缀，不把它当 Git SHA。未提供的信息记未知，历史数据均需在正式候选上复核。
 
 | 组 | 版本 / 代码或二进制身份 | 设备、OS、架构、构建、日期 | 数据来源与统计 |
 | --- | --- | --- | --- |
@@ -250,7 +252,7 @@ Mac 隐藏 120 s Footprint ≤28 MiB、深闲置 ≤25 MiB、唤起首帧 P95 �
 | software | 跳过硬件枚举，用空适配器 + `D3D_DRIVER_TYPE_WARP`，再从设备取回适配器。`platform.rs` 禁用 DirectComposition，用不透明 HWND 交换链。 | `directx_atlas.rs` 初始页 512，硬件默认 1024。`low_resource` 强制低开销，不改偏好；`ListModel::set_visible_only` 取消额外预取，共享 UI 解码许可，不等于无图形资源。 |
 | 安装器 | `S/stub/mod.rs` 解压，`KwikPaste.exe --setup` → `A/setup/mod.rs::run_app` → `A/intro/install.rs::run`，默认 Auto → `WindowsPlatform::new(false)`。 | 共用设备策略，无单独无 GPU 安装包；不能推断外壳透传所有应用参数。静默安装不证明安装 UI 出帧。 |
 | 恢复 | GPUI `platform.rs` 检测丢失；按检测后 0/100/250/500/1000/2000/4000/8000 ms 尝试，失败后 Auto 可在下轮切 WARP，进程内保持回退；重建可改用 HWND。 | 8 次耗尽标 failing 并暂停，明确 recheck 可解除暂停；`A/platform/watchdog.rs` 定期检查并可请求有序重启。脚本验证退出码 70。未证明所有驱动可恢复。 |
-| 补丁与断言 | `G/patches/gpui-pre-windows/`：0017 显式设备、0018 软件 HWND、0019 能力校验与恢复上限，沿用 0003 恢复设施。`A/selftest.rs` 断言 `software_renderer()` 且 `shown && frames > 0`。 | CI 设 `KWIKPASTE_SELFTEST=1` 和 `--selftest-smoke --selftest-expect-warp`，auto 另加 `--selftest-no-hardware`。后端日志受 WIN-002 限制。 |
+| 补丁与断言 | `G/patches/gpui-pre-windows/`：0017 显式设备、0018 软件 HWND、0019 能力校验与恢复上限，沿用 0003 恢复设施。`A/selftest.rs` 断言 `software_renderer()` 且 `shown && frames > 0`。 | CI 设 `KWIKPASTE_SELFTEST=1` 和 `--selftest-smoke --selftest-expect-warp`，auto 另加 `--selftest-no-hardware`。应用层输出实际设备、回退原因及恢复结果，待运行断言。 |
 
 **矩阵基准 `40e059d`**：“已编译”仅指对应目标 release 二进制产出；自动化列只记实际结果，脚本存在不能算通过。最近 CI 见 §15。
 
@@ -281,11 +283,13 @@ Mac 隐藏 120 s Footprint ≤28 MiB、深闲置 ≤25 MiB、唤起首帧 P95 �
 | ADR-05 · 原生→2.1.5 | 延续 SQLite/sqlx、FTS5 与 1.x 已发迁移，保持库、备份与 LF/CRLF 校验兼容。 | 未做换库对照。Python 两次缓存探针无稳定收益，保留当前缓存；重评需真实 sqlx、计划和内存证据，不默认加 mmap 或定时全库 VACUUM。 | `e4c4615`、`68a80d6`、`C/db/init.rs`、`C/db/items.rs`、`5a93626`、§12。 |
 | ADR-06 · 原生→2.1.5 | 独立 watcher 和 CoreRuntime，GPUI 用事件接入；可重建读取随调用方取消，写入不随窗口取消。 | 2 worker / 4 blocking / 池 3 的精确选值原因待确认，非最优证明。不对共享连接盲目 interrupt；队列与耗时有证据才调并发。 | `d8202f0`、`e62dfd2`、`C/runtime.rs`、`C/env.rs`、`C/clipboard/storage.rs`。 |
 | ADR-07 · 2.1.4–5 | 稀疏分页、图集缩小、可见项优先软预算、独立 UI/磁盘解码许可，避免可见位图互相淘汰。 | M0 首轮 60 s IOAccelerator dirty 8192→4320 KiB，IOSurface 同为 6880 KiB。不能归因到 2/8 MiB 单一参数，精确预算依据待确认。反复重解码或抖动再调。 | `0029e2e`、`ca582cf`、`e62dfd2`、`A/clipboard/view/image_cache.rs`、`G/gpui-pre-apple/src/metal_atlas.rs`。 |
-| ADR-08 · 2.1.4–5 | 保留面板和原生句柄，隐藏释缓存；用一个可取消计时任务，尽量保住焦点、粘贴目标和再唤起。 | A 保留 + B 释放安全资源；C 销毁重建、空壳窗口未完整 A/B，不能说已证伪。先修 MAC-001 并定位固定成本；不加频繁强制工作集收缩。 | `b778eb0`、`ca582cf`、`e62dfd2`、`323fa0a`、`A/platform/trim.rs`、§12。 |
+| ADR-08 · 2.1.4–5 | 保留面板和原生句柄，隐藏释缓存；用一个可取消计时任务，尽量保住焦点、粘贴目标和再唤起。 | A 保留 + B 释放安全资源；C 销毁重建、空壳窗口未完整 A/B，不能说已证伪。MAC-001 修复后继续定位固定成本；不加频繁强制工作集收缩。 | `b778eb0`、`ca582cf`、`e62dfd2`、`323fa0a`、`A/platform/trim.rs`、§12。 |
 | ADR-09 · 2.1.5 | JPEG/PNG 采用 ImageIO；大 WebP 保留受限 Rust，Windows 保留 WIC。 | M3 大 WebP 原生峰值更高，PNG 可能更慢；新 OS/解码器或输入分布改变时再做逐格式实验。 | `e62dfd2`、`C/imaging/image_io.rs`、`A/clipboard/view/image_cache.rs`。 |
 | ADR-10 · 2.1.5 | Fork 只发 GitHub 包，正式更新源关闭，不沿用上游私有签名；Mac 单独保留应用签名。 | 向 Tauri 全局透传 `--no-sign` 不可用；ad-hoc 不能替代 Apple 公证。只有具备独立渠道、签名与升级验证后才重评自动更新。 | `f845efd`、`40e059d`、`scripts/release/package-native.mjs`、`scripts/release/publish-lite.mjs`。 |
 
 ## 15. CI/CD 和 Release 状态
+
+12-31 11:55：`8e1fdf7` 及此前本轮推送未见自动运行。Windows CI / Release 安装不再依赖 Mac；正式总门禁不变。Mac 本地正式身份包验证时 Finder -1712，非交互 CI 打包成功；同步修复 ad-hoc 的隐式 designated requirement 前缀，增验 DMG 与 tar 严格签名。下表是原始审计，续接运行见 §21 和接力文档。
 
 2026-12-31 09:34 +08:00 复核。`gh auth status` 已认证；`gh workflow list --all` 共 11 个 active；`gh run list --limit 15` 仅 6 次，均 `workflow_dispatch`：4 failure / 1 cancelled / 1 queued / 0 success。`gh release list --limit 10` 仅 1 个。审计未主动触发、重跑或取消工作流。
 
@@ -316,10 +320,10 @@ Mac 隐藏 120 s Footprint ≤28 MiB、深闲置 ≤25 MiB、唤起首帧 P95 �
 
 | 入口 | 执行顺序及限制 |
 | --- | --- |
-| [native-ci.yml](../.github/workflows/native-ci.yml) | main push/PR 路径过滤或手动；同 ref 可取消前序。Windows x64 检查 vendor、迁移、UI、渠道、四目标依赖、fmt、clippy、测试；手动加合成基准。另有 Mac Intel 测试及四目标 release 编译。整个 build 矩阵成功后跑冒烟/平台探针、Windows setup 体积（>6.5 MiB 警告，>7 MiB 失败）。仅本文与 AGENTS 的提交不命中路径过滤。 |
+| [native-ci.yml](../.github/workflows/native-ci.yml) | main push/PR 路径过滤或手动；同 ref 可取消前序。Windows x64 检查 vendor、迁移、UI、渠道、四目标依赖、fmt、clippy、测试；手动加合成基准。另有 Mac Intel 测试及四目标 release 编译。`build-windows` 和 `build-macos` 各自驱动本平台冒烟、探针；Windows 构建另驱动实装、覆盖、卸载、便携及 setup 体积（>6.5 MiB 警告，>7 MiB 失败）。仅本文与 AGENTS 的提交不命中路径过滤。 |
 | [native-release.yml](../.github/workflows/native-release.yml) | 监听 `v2.*` / `lite-v2.*` 标签或手动。Fork 要 `lite-v${version}`，手动默认 dry run，发布输入只允许 Fork main。检查 workspace/lock/双语 changelog；正式 Lite 必须 **main 同 SHA 已成功 Native CI**。`production-identity` 四目标编译，`package-native.mjs`、包契约、DMG 签名、Win x64 当前用户/所有用户、系统门槛和便携测试。 |
-| [publish-lite.mjs](../scripts/release/publish-lite.mjs) | `publish-lite` 依赖 prepare/build/install-test；复核成功 CI、main 未前进、既有 Tag 未漂移、8 个包名称及大小、生成 `SHA256SUMS.txt`，只建立/填充草稿。公开前需人工下载验包；不覆盖已公开版。**文档提交也会改变 main SHA**，后续应以最终候选 SHA 重新核验。 |
-| 其他入口 | `.github/workflows/` 下 `native-install-over-1x.yml`、`native-update-e2e.yml` 是单独验收；`channel-pointer.yml` / `channel-pointer-v2.yml` 限原仓库。`pr-check.yml`、`release.yml`、`nightly.yml`、`share-test-build.yml`、`announcements.yml` 不作为本次 Lite 成功依据。 |
+| [publish-lite.mjs](../scripts/release/publish-lite.mjs) | `publish-lite` 依赖 prepare/build-windows/build-macos/install-test；复核成功 CI、main 未前进、既有 Tag 未漂移、8 个包名称及大小、生成 `SHA256SUMS.txt`，只建立/填充草稿。公开前需人工下载验包；不覆盖已公开版。**文档提交也会改变 main SHA**，后续应以最终候选 SHA 重新核验。 |
+| 其他入口 | `.github/workflows/` 下 `native-install-over-1x.yml` 是单独验收，在线更新 e2e 已退役；`channel-pointer.yml` / `channel-pointer-v2.yml` 限原仓库。`pr-check.yml`、`release.yml`、`nightly.yml`、`share-test-build.yml`、`announcements.yml` 不作为本次 Lite 成功依据。 |
 
 ### 15.3 唯一公开 Release 的附件
 
@@ -346,10 +350,8 @@ Mac 隐藏 120 s Footprint ≤28 MiB、深闲置 ≤25 MiB、唤起首帧 P95 �
 
 | 顺序 / ID | 建议操作与预期收益 | 成本、风险、依赖 | 测试及完成条件 |
 | --- | --- | --- | --- |
-| 1 · CI-001 P0 | 查旧 queued 运行、Mac 容量和 runner 标签；可用后验证最终 main。若持续相互阻塞，评估分平台 build→smoke，避免 Windows 探针陪跳。 | 中；依赖 GitHub 容量和后续 CI 授权；拆分易漏矩阵。 | 保持四目标及总门禁。所有必需 job 为 success、Windows 探针可下载；仅 Build 成功不关闭。 |
-| 2 · MAC-001 P1 | 把两次 API 调用移出 Debug 参数，再记录返回量，先让 production 与 selftest 执行一致。 | 小；需 Apple Silicon release、测试数据目录和可控日志级别；防止后台回收影响再唤起。 | 核对 60/300 s 触发与取消，至少 3 轮采 65/120/305 s 及 100 次唤起，记录 Footprint、RSS、P95；不以达标倒推是否调用。 |
-| 3 · WIN-001 P1 + WIN-002 P2 | 先补实际设备可观测性，再取得 x64 安装、强制软件、模拟无硬件、实际无 GPU 及恢复证据，保障核心设备可用。 | 中至大；依赖 CI、专用 Windows 桌面和设备矩阵；避免破坏硬件模式、焦点和看门狗。 | §13 逐格记录；双架构冒烟、x64 故障注入、空闲 CPU/内存、安装和跨屏按实测填表。 |
-| 4 · RULE-001 P1 | 明确阈值超限如何提示、排除规则如何处置；优先界面说明和测试反馈，避免误判“未匹配”。 | 中；需先确认超限策略，不能静默扩大回溯预算或改变旧规则。 | 256 KiB/1 MiB/4 MiB 边界、字面量/旧正则、独立启停与敏感过滤；中英提示和实际收录一致。 |
+| 1 · CI-001 P0 | 按候选 SHA 核对已拆平台的工作流。 | Mac 容量不稳定，只有限重试。 | 四架构全绿，Windows 实装与探针产物有效。 |
+| 3 · WIN-001 P1 + WIN-002 P2 | 已补后端日志，仍需取得 x64 安装、强制软件、模拟无硬件、实际无 GPU 及恢复证据，保障核心设备可用。 | 中至大；依赖 CI、专用 Windows 桌面和设备矩阵；避免破坏硬件模式、焦点和看门狗。 | §13 逐格记录；双架构冒烟、x64 故障注入、空闲 CPU/内存、安装和跨屏按实测填表。 |
 | 5 · RELEASE-001 P1 + CI-002 P2 | 先纠正未发版入口，再按最终候选做签名与安装验收，核实正式包可获取。 | 中；依赖 CI-001 及后续独立发版授权；main 变化会使旧 CI 不再满足发布。 | Mac 两架构 DMG 与 tar、Windows 两架构 setup 与便携，合计 8 包 + sums；安装、升级、下载校验和公开状态逐项核实。 |
 
 ### 16.2 后续有条件处理
@@ -359,7 +361,6 @@ Mac 隐藏 120 s Footprint ≤28 MiB、深闲置 ≤25 MiB、唤起首帧 P95 �
 | PERF-001 P1 | MAC-001 复测后若循环仍增长，分开面板、设置、大图，追踪订阅、位图、IOSurface、图集。 | 定位长期驻留；中至大；销毁窗口会影响句柄和焦点。 | 对照空库/混合/万条，复现增长后再做局部释放；无持续趋势不定性泄漏。 |
 | PERF-002 P1 | 有后台负载证据后区分 watcher、watchdog、cleanup、vsync；再试自适应监听。 | 降无效唤醒；中；慢轮询会漏短序列，必须保留稳定等待和写回保护。 | 同桌面空闲与连续复制分别记录延迟、丢失、重复、CPU 和唤醒；不以单点 CPU 通过。 |
 | PERF-003 P2 | 先在合成快滚下计排队/取消/完成；只处理已证明的在途浪费。 | 降无效读；中；取消共享 SQL 或写入有一致性风险。 | 同路径旧结果不得回填，隐藏后排队归零，许可不早还，写入回归通过。 |
-| CLIP-001 P2、DB-001 P2 | 大文本分配或慢查询可复现时，再比较纯文本所有权转移、同值绑定复用和查询计划。 | 降峰值和尾延迟；中至大；读写契约、排序和 FTS 一致性优先。 | Core release 1k/10k/50k，不同词长、深页、正文大小和并发写入；按问题分别复测，无稳定收益停止。 |
 | IMG-001 P2 | WebP/窄 PNG 确有负载时试针对性路径，保留 ImageIO 已验证部分。 | 缓解峰值或延迟；中；格式差异及画质风险。 | 使用原 CSV 同尺寸、独立进程、EXIF 8 方向与透明图；同时报告耗时/峰值。 |
 | MAC-002 P2 | 隔离登录启动最小复现后再评估上游局部变更，无需合并上游。 | 提高退出交接可靠性；中；涉及 LaunchAgent 存量设置。 | 独立测试账户核对登录、手动、自启开关和辅助进程退出，测试不读写用户数据。 |
 
@@ -390,19 +391,21 @@ Mac 隐藏 120 s Footprint ≤28 MiB、深闲置 ≤25 MiB、唤起首帧 P95 �
 | FTS、清理和迁移 | [init.rs](../crates/kwikpaste-core/src/db/init.rs) → [C/db/items.rs](../crates/kwikpaste-core/src/db/items.rs) → [retention.rs](../crates/kwikpaste-core/src/db/retention.rs) → [cleanup.rs](../crates/kwikpaste-core/src/clipboard/cleanup.rs) → [sqlite-read.py](../scripts/perf/sqlite-read.py) → [check-migration-parity.mjs](../scripts/ci/check-migration-parity.mjs) | 投影、短词与 offset；`published_migrations_keep_released_checksums`。 |
 | 常驻与 Mac 休眠 | [trim.rs](../crates/kwikpaste-app/src/platform/trim.rs) → [logger.rs](../crates/kwikpaste-app/src/health/logger.rs) → [selftest.rs](../crates/kwikpaste-app/src/selftest.rs) → [view.rs](../crates/kwikpaste-app/src/preferences/view.rs) → [O/mac/mod.rs](../crates/kwikpaste-os/src/mac/mod.rs) → [metal_atlas.rs](../third_party/gpui/gpui-pre-apple/src/metal_atlas.rs) → [macos-memory.sh](../scripts/perf/macos-memory.sh) | 区分普通/自测日志，再看关闭订阅、计时和图集。 |
 | Windows 无 GPU | [directx_devices.rs](../third_party/gpui/gpui-pre-windows/src/directx_devices.rs) → [directx_renderer.rs](../third_party/gpui/gpui-pre-windows/src/directx_renderer.rs) → [platform.rs](../third_party/gpui/gpui-pre-windows/src/platform.rs) → [watchdog.rs](../crates/kwikpaste-app/src/platform/watchdog.rs) → [upstream.json](../third_party/gpui/upstream.json) → [gpui-pre-windows](../third_party/gpui/patches/gpui-pre-windows) | 先查请求与实际后端，再查退避与重启；走补丁队列。 |
-| Windows 探针 | [common.ps1](../tools/platform-probes/common.ps1) → [panel-invariants.ps1](../tools/platform-probes/panel-invariants.ps1) → [device-loss.ps1](../tools/platform-probes/device-loss.ps1) → [vsync-idle.ps1](../tools/platform-probes/vsync-idle.ps1) → [memory.ps1](../tools/platform-probes/memory.ps1) | 仅专用桌面，先查清理范围；按 §13 建矩阵。 |
+| Windows 探针 | [common.ps1](../tools/platform-probes/common.ps1) → [offline.ps1](../tools/platform-probes/offline.ps1) → [panel-invariants.ps1](../tools/platform-probes/panel-invariants.ps1) → [device-loss.ps1](../tools/platform-probes/device-loss.ps1) → [vsync-idle.ps1](../tools/platform-probes/vsync-idle.ps1) → [memory.ps1](../tools/platform-probes/memory.ps1) | 仅专用桌面，先查清理范围；按 §13 建矩阵。 |
 | 热键、焦点和粘贴 | [hotkey.rs](../crates/kwikpaste-app/src/platform/hotkey.rs) → [tray.rs](../crates/kwikpaste-app/src/platform/tray.rs) → [A/platform/panel.rs](../crates/kwikpaste-app/src/platform/panel.rs) → [paste.rs](../crates/kwikpaste-app/src/platform/paste.rs) → [C/ops/items.rs](../crates/kwikpaste-core/src/ops/items.rs) → [O/mac/panel.rs](../crates/kwikpaste-os/src/mac/panel.rs) → [O/win/panel.rs](../crates/kwikpaste-os/src/win/panel.rs) | `PanelCommand`、`show_without_activating`、`prepare_paste`，核对原前台窗口。 |
 | 备份与精简残留 | [backup.rs](../crates/kwikpaste-core/src/backup.rs) → [tests.rs](../crates/kwikpaste-core/src/backup/tests.rs) → [readable_export.rs](../crates/kwikpaste-core/src/readable_export.rs) → [icon.rs](../crates/kwikpaste-core/src/clipboard/icon.rs) → [check-forbidden-deps.mjs](../scripts/ci/check-forbidden-deps.mjs) | 区分合并、覆盖、可读导出；来源图标仍需支持。 |
-| 安装与发布 | [install.rs](../crates/kwikpaste-app/src/intro/install.rs) → [pack.rs](../crates/kwikpaste-setup/src/bin/pack.rs) → [cli.rs](../crates/kwikpaste-setup/src/cli.rs) → [channel.rs](../crates/kwikpaste-updater/src/channel.rs) → [R/lib.rs](../crates/kwikpaste-updater/src/lib.rs) → [package-native.mjs](../scripts/release/package-native.mjs) → [publish-lite.mjs](../scripts/release/publish-lite.mjs) → [check-native-artifacts.mjs](../scripts/ci/check-native-artifacts.mjs) | 再看 §15；区分身份、演练、草稿及 Latest。 |
+| 安装与发布 | [install.rs](../crates/kwikpaste-app/src/intro/install.rs) → [pack.rs](../crates/kwikpaste-setup/src/bin/pack.rs) → [cli.rs](../crates/kwikpaste-setup/src/cli.rs) → [verify.rs](../crates/kwikpaste-updater/src/verify.rs) → [R/lib.rs](../crates/kwikpaste-updater/src/lib.rs) → [package-native.mjs](../scripts/release/package-native.mjs) → [publish-lite.mjs](../scripts/release/publish-lite.mjs) → [check-native-artifacts.mjs](../scripts/ci/check-native-artifacts.mjs) | 再看 §15；区分身份、演练、草稿及 Latest。 |
 
 ## 18. 已完成与待完成任务
 
 | 状态 | 工作 | 验证到哪里 |
 | --- | --- | --- |
+| verified | MAC-001、RULE-001 | `b46e3d0`，两轮 Info 下 idle 和 deep_idle 均触发；`3f5c67e` 规则前/等/后边界、保护拒收及 FTS 回归。 |
+| verified | CLIP-001、DB-001 | `353195f` 输入所有权转移，四档指针复用和 1k/10k/50k 基准见 §12。`45431f0` 保留尾空白，离线重启整链回归通过。不等于峰值驻留降低。 |
 | verified | Lite 去服务、规则启停与热更新、文件格式否决、轻量文本、取消调用方不终止写入 | 已提交；W2 Check 的依赖守卫和相应单元测试。`C/clipboard/rules/lite_tests.rs` 包含 `live_update_rejection_restart_and_reset_preserve_history`，`C/runtime.rs` 含 `cancelled_caller_does_not_abort_a_write`。范围限逻辑和测试平台。 |
 | verified | Windows 深闲置 cfg 的 Clippy 修复 | `323fa0a` 及 `40e059d` Windows Check 成功。不是 Mac 堆回收结论。 |
 | verified | ImageIO 降采样、WebP 选路、预览合并、Mac 悬停焦点修正 | `e62dfd2` 代码、§12 格式/正文专项与本地面板回归；只代表相应样本及构建。 |
-| 已实现，待扩大验证 | 唯一闲置任务、关闭订阅释放、WARP 回退及恢复、GitHub-only 打包 | 代码已推送。实际差距见 MAC-001、PERF-001/002/003、WIN-001/002、CI-002，不重复立项。 |
+| 已实现，待扩大验证 | 唯一闲置任务、关闭订阅释放、WARP 回退及恢复、GitHub-only 打包 | 代码已推送。实际差距见 PERF-001/002/003、WIN-001/002、CI-002，不重复立项。 |
 | 在途 / 阻塞 | 旧 SHA 的 CI queued；目标 2.1.5 还没有通过门禁、安装验收与公开发布 | 先更新 §15；没有证据表明有本地业务代码正在编辑，也没有正在执行的 Native Release。 |
 
 ## 19. 后续 AI 开发注意事项
